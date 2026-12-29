@@ -9,7 +9,7 @@ jobs:
     name: Lint
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Pin the toolchain to .xcode-version rather than trusting the image
       # default, which moves over time. `swift format` ships with it too.
       - name: Select Xcode
@@ -23,7 +23,7 @@ jobs:
     name: Core package
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Select Xcode
         run: sudo xcodes select "$(cat .xcode-version)"
       - name: Build and test
@@ -33,7 +33,7 @@ jobs:
     name: Features package
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Select Xcode
         run: sudo xcodes select "$(cat .xcode-version)"
       - name: Build and test
@@ -43,7 +43,7 @@ jobs:
     name: Xcode app
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Select Xcode
         run: sudo xcodes select "$(cat .xcode-version)"
       - name: Xcode version
