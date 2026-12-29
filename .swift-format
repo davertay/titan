@@ -1,0 +1,16 @@
+{
+  "indentation" : {
+    "spaces" : 2
+  },
+  "tabWidth" : 2,
+  "lineLength" : 240,
+  "lineBreakBeforeEachArgument" : true,
+  "lineBreakBeforeEachGenericRequirement" : true,
+  "lineBreakBetweenDeclarationAttributes" : true,
+  "lineBreakAroundMultilineExpressionChainComponents" : true,
+  "multiElementCollectionTrailingCommas" : true,
+  "prioritizeKeepingFunctionOutputTogether" : true,
+  "rules" : {
+    "OrderedImports": true
+  }
+}
