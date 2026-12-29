@@ -1,10 +1,12 @@
-.PHONY: help build test test-core test-features
+.PHONY: help build test test-core test-features lint format
 
 help:
 	@echo "make build - build the entire project"
 	@echo "make test - run all tests"
 	@echo "make test-core - test the core package"
 	@echo "make test-features - test the features package"
+	@echo "make lint - check formatting with swift-format"
+	@echo "make format - fix formatting in place"
 
 build:
 	xcodebuild build \
@@ -22,3 +24,8 @@ test-core:
 test-features:
 	cd features && swift test
 
+lint:
+	./scripts/lint.sh lint
+
+format:
+	./scripts/lint.sh format
