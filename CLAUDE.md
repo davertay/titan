@@ -32,3 +32,7 @@ logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 **Dependency injection via [swift-dependencies](https://github.com/pointfreeco/swift-dependencies)**: Calendar, current date (`date.now`), and UUID generation are injected via `@Dependency`. Override these in tests using `withDependencies { ... }`.
 
 **Testing framework**: Uses Swift Testing (`@Test`, `@Suite` macros), not XCTest
+
+## Pull requests
+
+Every PR to `main` needs a release label, which Release Drafter uses to group the release notes: `feature`, `enhancement`, `bug`, `fix`, `maintenance`, `dependencies`, `documentation`, or `skip-changelog` to leave it out. Add `major` as well for a breaking change.
