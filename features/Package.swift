@@ -6,7 +6,6 @@ let package = Package(
     name: "Features",
     platforms: [.macOS(.v15)],
     products: [
-        .library(name: "Design", targets: ["Design"]),
         .library(name: "App", targets: ["App"]),
     ],
     dependencies: [
@@ -15,18 +14,7 @@ let package = Package(
         .package(url: "https://github.com/pointfreeco/swift-custom-dump.git", exact: "1.5.0"),
     ],
     targets: [
-        // MARK: - Design
-        .target(
-            name: "Design"
-        ),
-        .testTarget(
-            name: "DesignTests",
-            dependencies: [
-                "Design",
-            ]
-        ),
 
-        // MARK: - App
         .target(
             name: "App",
             dependencies: [
@@ -41,6 +29,16 @@ let package = Package(
                 "App",
                 .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
                 .product(name: "CustomDump", package: "swift-custom-dump"),
+            ]
+        ),
+
+        .target(
+            name: "Design"
+        ),
+        .testTarget(
+            name: "DesignTests",
+            dependencies: [
+                "Design",
             ]
         ),
     ],
