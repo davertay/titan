@@ -1,3 +1,5 @@
+Required Notice: Copyright Hand In Claw (https://handinclaw.com)
+
 # PolyForm Noncommercial License 1.0.0
 
 <https://polyformproject.org/licenses/noncommercial/1.0.0>
