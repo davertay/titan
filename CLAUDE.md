@@ -7,7 +7,7 @@ Use the Makefile in the root folder.
 ```bash
 make build        # Build the entire project
 make test         # Run all tests
-make lint         # Check formatting
+make lint         # Check formatting and comments
 make format       # Fix formatting
 ```
 
@@ -36,6 +36,16 @@ logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 **Dependency injection via [swift-dependencies](https://github.com/pointfreeco/swift-dependencies)**: Calendar, current date (`date.now`), and UUID generation are injected via `@Dependency`. Override these in tests using `withDependencies { ... }`.
 
 **Testing framework**: Uses Swift Testing (`@Test`, `@Suite` macros), not XCTest
+
+## Comments
+
+Default to none. Write one only for what the code can't show: a non-obvious constraint, a workaround, or a contract callers must know. State it once, at the declaration, never again at call sites or in tests.
+
+Rationale, rejected alternatives and history go in the commit message or PR.
+
+Ignore the comment density of surrounding code. When changing code, delete comments that no longer earn their place.
+
+`make lint` limits comment length and rejects bare issue references like `#90`. Fix a failure by cutting the comment. For a rare comment that needs the length, put `// lint:allow-long-comment <reason>` directly above it.
 
 ## Pull requests
 

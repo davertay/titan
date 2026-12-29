@@ -5,7 +5,7 @@ help:
 	@echo "make test - run all tests"
 	@echo "make test-core - test the core package"
 	@echo "make test-features - test the features package"
-	@echo "make lint - check formatting with swift-format"
+	@echo "make lint - check formatting and comments"
 	@echo "make format - fix formatting in place"
 
 build:
@@ -26,6 +26,7 @@ test-features:
 
 lint:
 	./scripts/lint.sh lint
+	./scripts/lint-comments.py
 
 format:
 	./scripts/lint.sh format
