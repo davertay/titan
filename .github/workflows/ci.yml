@@ -8,12 +8,12 @@ jobs:
   lint:
     name: Lint
     runs-on: macos-26
-    env:
-      # `swift format` ships with Xcode and its rules move between versions, so
-      # pin it rather than trusting the image default.
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
+      # Pin the toolchain to .xcode-version rather than trusting the image
+      # default, which moves over time. `swift format` ships with it too.
+      - name: Select Xcode
+        run: sudo xcodes select "$(cat .xcode-version)"
       - name: Formatter version
         run: swift format --version
       - name: Lint
@@ -21,24 +21,32 @@ jobs:
 
   test-core:
     name: Core package
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcodes select "$(cat .xcode-version)"
       - name: Build and test
         run: make test-core
 
   test-features:
     name: Features package
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcodes select "$(cat .xcode-version)"
       - name: Build and test
         run: make test-features
 
   build-app:
     name: Xcode app
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcodes select "$(cat .xcode-version)"
+      - name: Xcode version
+        run: xcodebuild -version
       - name: Build
         run: make build
