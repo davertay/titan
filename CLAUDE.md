@@ -7,7 +7,11 @@ Use the Makefile in the root folder.
 ```bash
 make build        # Build the entire project
 make test         # Run all tests
+make lint         # Check formatting
+make format       # Fix formatting
 ```
+
+Run `make format` before committing, and `make lint` to check.
 
 To run a single test, use `swift test` with a filter from within the package folders:
 
