@@ -10,7 +10,8 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../core"),
-        .package(url: "https://github.com/pointfreeco/swift-dependencies.git", exact: "1.12.0"),
+        // Core pins the exact version. A second exact pin here would conflict when Dependabot bumps core.
+        .package(url: "https://github.com/pointfreeco/swift-dependencies.git", from: "1.12.0"),
         .package(url: "https://github.com/pointfreeco/swift-custom-dump.git", exact: "1.5.0"),
     ],
     targets: [
