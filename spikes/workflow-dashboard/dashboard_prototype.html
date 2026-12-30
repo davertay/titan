@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hercules workflow dashboard</title>
+<meta name="claude:search" content="A clickable prototype of the top-level dashboard for Hercules, an app that orchestrates AI coding workflows. Workflows sit as rows in five collapsible status sections (Needs You, Building, In Review, Done, Parked), each row leading with a vertical phase bar, then title, summary and labels, with metrics on the right. A filter dialog toggles repos and labels. Resembles a kanban-style status board or agent session overview.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f3f3f1,#111214);--panel:light-dark(#ffffff,#1a1b1f);--ink:light-dark(#17181c,#ececee);--mute:light-dark(#5d6068,#a1a4ad);--line:light-dark(#e2e2df,#2c2e34);--chip:light-dark(#f0f0ee,#25272c);
+--needs:light-dark(#1d5fd6,#6ea2ff);--build:light-dark(#d9480f,#ff8a4c);--review:light-dark(#7548c9,#b49cff);--done:light-dark(#1b7a3a,#5fcf84);--parked:light-dark(#6b6f78,#9a9ea8);
+--focus:light-dark(#1d5fd6,#6ea2ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+svg{flex:none}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(16px,3vw)}
+
+/* top bar */
+header.top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding-block:14px}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto}
+.brand h1{font-size:20px;line-height:1.05;margin:0;font-weight:700;letter-spacing:-.01em}
+.brand span{color:var(--mute);font-size:14px}
+.search{position:relative;flex:1 1 200px;max-width:300px}
+.search input{width:100%;height:40px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:0 12px 0 34px;font-size:16px}
+.search svg{position:absolute;left:11px;top:12px;color:var(--mute)}
+.btn{height:40px;display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:0 14px;font-weight:500}
+.btn:hover{border-color:var(--mute)}
+.btn.primary{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.badge[hidden]{display:none}
+.badge{min-width:20px;height:20px;border-radius:10px;background:var(--build);color:#fff;font-size:12px;font-weight:600;display:inline-grid;place-items:center;padding:0 6px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+.seg button{height:38px;border:0;background:none;padding:0 12px;font-size:14px;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--chip);color:var(--ink);font-weight:600}
+
+.filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-bottom:12px}
+.pill{height:32px;display:inline-flex;align-items:center;gap:6px;border-radius:16px;border:1px solid var(--line);background:var(--panel);padding:0 12px;font-size:14px}
+.pill[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink);font-weight:600}
+.pill .x{opacity:.6}
+.pill:hover .x{opacity:1}
+.clearlink{border:0;background:none;color:var(--mute);font-size:14px;text-decoration:underline;padding:6px}
+
+
+/* sections */
+section.sec{margin:20px 0 8px}
+.sechead{width:100%;display:flex;align-items:center;gap:10px;border:0;background:none;padding:8px 0;text-align:left}
+.sechead h2{margin:0;font-size:17px;font-weight:700}
+.sechead .n{font-size:13px;font-weight:600;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);border-radius:10px;padding:1px 8px}
+.sechead .desc{color:var(--mute);font-size:13.5px;margin-left:4px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.chev{transition:transform .15s;color:var(--mute)}
+[aria-expanded=false] .chev{transform:rotate(-90deg)}
+.sechead .rule{flex:1;height:1px;background:var(--line);margin-left:6px}
+.secbody[hidden],.grpbody[hidden]{display:none}
+.grphead{display:flex;align-items:center;gap:8px;border:0;background:none;padding:10px 0 6px;font-size:14px;font-weight:600;color:var(--mute)}
+.grphead .rc{font-weight:500}
+.empty{color:var(--mute);font-size:14px;padding:10px 2px 4px}
+.s-needs{--c:var(--needs)}.s-build{--c:var(--build)}.s-review{--c:var(--review)}.s-done{--c:var(--done)}.s-parked{--c:var(--parked)}
+
+/* row card */
+.cards{display:flex;flex-direction:column;gap:8px}
+.card{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:start;background:color-mix(in srgb,var(--c) 5%,var(--panel));border:1px solid color-mix(in srgb,var(--c) 26%,var(--line));border-radius:12px;padding:12px 16px 12px 14px}
+.card:hover{border-color:var(--c)}
+.card:has(.ctitle:focus-visible){outline:2px solid var(--focus);outline-offset:2px}
+.s-done .card{background:color-mix(in srgb,var(--c) 11%,var(--panel))}
+.s-parked .card{background:var(--panel);border-style:dashed}
+.lead{display:flex;flex-direction:column;align-items:center;gap:5px;width:48px}
+.vpipe{display:flex;gap:3px;height:24px;width:44px}
+.vpipe i{flex:1;border-radius:2px;background:var(--line)}
+.vpipe i.d{background:color-mix(in srgb,var(--c) 55%,var(--line))}
+.vpipe i.c{background:var(--c)}
+.vpipe i.c.live{animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.vpipe i.c.live{animation:none}.chev{transition:none}}
+.cmain{display:flex;flex-direction:column;gap:6px}
+.trow{display:flex;align-items:center;gap:8px}
+.emo{flex:none;width:48px;height:48px;border-radius:12px;display:grid;place-items:center;font-size:30px;line-height:1;background:var(--panel);border:1px solid color-mix(in srgb,var(--c) 22%,var(--line))}
+.wid{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+.ctitle{border:0;background:none;padding:0;text-align:left;font-weight:600;font-size:15.5px;line-height:1.3;outline:0}
+.ctitle::after{content:"";position:absolute;inset:0;border-radius:12px;cursor:pointer}
+.now{display:flex;gap:8px;align-items:flex-start;font-size:14px;color:var(--ink)}
+.now svg{margin-top:2px;color:var(--c)}
+.now em{font-style:normal;font-weight:600;color:var(--c)}
+.labels{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:2px;min-height:23px}
+.lab{font-size:12.5px;line-height:1;padding:5px 8px;border-radius:6px;background:var(--chip);color:var(--ink);border:0}
+.lab.repo{background:none;border:1px solid var(--line);color:var(--mute);display:inline-flex;gap:5px;align-items:center}
+.lab.kind{font-weight:600}
+.lab.k-bug{background:light-dark(#fde2e1,#4a1f1e);color:light-dark(#a1201a,#ffb4ae)}
+.lab.k-feature{background:light-dark(#dfeafe,#1d2c4a);color:light-dark(#1d4fb0,#a8c5ff)}
+.lab.k-prototype{background:light-dark(#fdf0cf,#43361a);color:light-dark(#835c00,#ffd77a)}
+.lab.k-investigation{background:light-dark(#e3f4f1,#173d38);color:light-dark(#11665a,#8ee0d1)}
+.side{align-self:center;display:flex;flex-direction:column;gap:8px;border-left:1px solid color-mix(in srgb,var(--c) 18%,var(--line));padding-left:16px}
+.repo{margin-left:auto;align-self:center;display:inline-flex;gap:5px;align-items:center;font-size:13px;font-weight:500;color:var(--mute)}
+.metrics{margin:0;display:grid;grid-template-columns:76px 80px 80px 104px;gap:10px 14px;align-content:start;font-size:12.5px;color:var(--mute)}
+.metrics div{display:flex;flex-direction:column;gap:1px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.metrics dd{order:1;margin:0;white-space:nowrap;display:flex;gap:5px;align-items:center;color:var(--ink);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.metrics .add{color:var(--done)}.metrics .del{color:light-dark(#c0362c,#ff8a80)}
+.mbar{width:28px;height:5px;border-radius:3px;background:var(--line);overflow:hidden;display:inline-block}
+.mbar span{display:block;height:100%;background:var(--c)}
+.metrics .prl{position:relative;z-index:1;color:light-dark(#0b57d0,#8ab4f8)!important;text-decoration:underline;text-underline-offset:2px}.metrics .prl:hover{color:light-dark(#0842a0,#aecbfa)!important}
+.metrics .soft{font-weight:500;color:var(--mute)}
+.ci-pass{color:var(--done)!important}.ci-fail{color:light-dark(#c0362c,#ff8a80)!important}.ci-run{color:var(--needs)!important}
+@media(max-width:640px){.card{grid-template-columns:auto minmax(0,1fr)}.side{grid-column:2;border-left:0;padding-left:0;border-top:1px solid color-mix(in srgb,var(--c) 18%,var(--line));padding-top:8px}.metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 10px}}
+
+/* modal */
+.scrim{position:fixed;inset:0;background:rgb(0 0 0/.38);display:grid;place-items:center;padding:16px;z-index:20}
+.scrim[hidden]{display:none}
+.modal{background:var(--panel);border-radius:16px;width:min(560px,100%);max-height:min(86vh,720px);display:flex;flex-direction:column;box-shadow:0 30px 80px -20px rgb(0 0 0/.5);border:1px solid var(--line)}
+.mhead{display:flex;align-items:center;padding:16px 18px 10px;gap:10px}
+.mhead h3{margin:0;font-size:18px;margin-right:auto}
+.iconbtn{width:40px;height:40px;border-radius:10px;border:0;background:none;display:grid;place-items:center;color:var(--mute)}
+.iconbtn:hover{background:var(--chip)}
+.mbody{overflow:auto;padding:0 18px 8px}
+.mbody fieldset{border:0;padding:0;margin:0 0 14px}
+.mbody legend{font-weight:600;font-size:14px;padding:6px 0;display:flex;width:100%;align-items:center}
+.mbody legend button{margin-left:auto;border:0;background:none;color:var(--mute);font-size:13px;text-decoration:underline;padding:4px}
+.tog{display:flex;align-items:center;gap:10px;min-height:44px;border-bottom:1px solid var(--line);cursor:pointer}
+.tog:last-child{border-bottom:0}
+.tog .nm{flex:1;display:flex;align-items:center;gap:8px}
+.tog .ct{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+.tog input{appearance:none;width:40px;height:24px;border-radius:12px;background:var(--line);position:relative;margin:0;cursor:pointer;transition:background .15s}
+.tog input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgb(0 0 0/.3);transition:transform .15s}
+.tog input:checked{background:var(--build)}
+.tog input:checked::after{transform:translateX(16px)}
+.hint{color:var(--mute);font-size:13px;margin:2px 0 12px}
+.mfoot{display:flex;gap:10px;align-items:center;padding:12px 18px 16px;border-top:1px solid var(--line)}
+.mfoot .sum{margin-right:auto;color:var(--mute);font-size:14px}
+
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:10px 16px;border-radius:10px;font-size:14px;z-index:30}
+.toast[hidden]{display:none}
+footer{color:var(--mute);font-size:13px;padding:28px 0 40px}
+@media(max-width:560px){header.top{position:static}.sechead .desc{display:none}.search{max-width:none;flex-basis:100%;order:3}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="bar">
+      <div class="brand">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="currentColor"/><path d="M8 7v12M18 7v12M8 13h10" stroke="var(--panel)" stroke-width="2.6" stroke-linecap="round"/></svg>
+        <h1>Workflows</h1>
+      </div>
+      <label class="search" for="q"><span hidden>Search workflows</span>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg>
+        <input id="q" type="search" placeholder="Search title, #number, repo" autocomplete="off">
+      </label>
+      <div class="seg" role="group" aria-label="Group cards">
+        <button id="g-none" type="button" aria-pressed="true">Flat</button>
+        <button id="g-repo" type="button" aria-pressed="false">By repo</button>
+      </div>
+      <button class="btn" id="openFilter" type="button" aria-haspopup="dialog">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2"/></svg>
+        Filter <span class="badge" id="fcount" hidden>0</span>
+      </button>
+      <button class="btn primary" id="newWf" type="button">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 2v10M2 7h10"/></svg>
+        New Workflow
+      </button>
+    </div>
+    <div class="filters" id="filters" aria-label="Active filters"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="board"></div>
+  <footer>Prototype with sample data: repos, workflows and metrics are invented. Clicking a row stands in for opening its workflow window.</footer>
+</main>
+
+<div class="scrim" id="scrim" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mtitle">
+    <div class="mhead">
+      <h3 id="mtitle">Filter workflows</h3>
+      <button class="iconbtn" id="mclose" type="button" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13"/></svg>
+      </button>
+    </div>
+    <div class="mbody">
+      <p class="hint">Nothing switched on shows all. Within a group any match counts; repos and labels must both match.</p>
+      <fieldset><legend>Repos <button type="button" data-clear="repo">Clear</button></legend><div id="repoList"></div></fieldset>
+      <fieldset><legend>Labels <button type="button" data-clear="label">Clear</button></legend><div id="labelList"></div></fieldset>
+    </div>
+    <div class="mfoot">
+      <span class="sum" id="msum"></span>
+      <button class="btn" id="mclear" type="button">Clear all</button>
+      <button class="btn primary" id="mdone" type="button">Show</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+{
+const SECTIONS=[
+ {id:'needs',name:'Needs You',cls:'s-needs',desc:'A question, a flagged review, a fault to fix or a build to try'},
+ {id:'build',name:'Running',cls:'s-build',desc:'Agents at work: designing, allocating, executing, reviewing'},
+ {id:'review',name:'In Review',cls:'s-review',desc:'Pull request open, waiting on CI or reviewers'},
+ {id:'done',name:'Done',cls:'s-done',desc:'Merged in the last 14 days'},
+ {id:'parked',name:'Parked',cls:'s-parked',desc:'Snoozed or set aside; nothing runs'}];
+const STEPS=['Design','Allocate','Execute','Review','Try','PR'];
+const KINDS=['bug','feature','prototype','investigation'];
+const I={
+ q:'<path d="M6 6.2a2 2 0 1 1 2.6 1.9c-.4.2-.6.5-.6.9v.5M8 11.5v.1"/><circle cx="8" cy="8" r="6.5"/>',
+ flag:'<path d="M3.5 14V2.5h8l-1.6 3 1.6 3h-8"/>',
+ disc:'<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5M7 5v2.5M7 9.2v.1"/>',
+ fault:'<path d="M8 2 1.5 13.5h13Z"/><path d="M8 6.5v3M8 11.5v.1"/>',
+ try:'<path d="M4.5 2.5v11l9-5.5z"/>',
+ run:'<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>',
+ pr:'<circle cx="4" cy="3.5" r="1.8"/><circle cx="4" cy="12.5" r="1.8"/><circle cx="12" cy="12.5" r="1.8"/><path d="M4 5.3v5.4M12 10.7V6.5a2 2 0 0 0-2-2H7.5M9 3 7.5 4.5 9 6"/>',
+ check:'<path d="m3 8.5 3 3 7-7"/>',
+ pause:'<path d="M5.5 3v10M10.5 3v10"/>',
+ chat:'<path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/>',
+ repo:'<path d="M3 13V3.5A1.5 1.5 0 0 1 4.5 2H13v9H4.5A1.5 1.5 0 0 0 3 12.5 1.5 1.5 0 0 0 4.5 14H13"/>'};
+const ic=(k,s=14)=>`<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
+
+// Sample data. step = index into STEPS. ago in minutes.
+const W=[
+ {id:1,t:'Retry policy for flaky Execute issues',repo:'hercules',kind:'feature',labels:['agent','reliability'],s:'needs',step:0,why:'q',now:'Design question: should a retry reuse the failed Session or start a clean one?',ago:42,m:{turns:18,cost:2.40,host:'Laptop'},origin:'Manual Design'},
+ {id:2,t:'Billing export drops rows after DST change',repo:'ledger-api',kind:'bug',labels:['billing','p1'],s:'needs',step:3,why:'flag',now:'Flagged Review: touches a data migration (0042_tz_backfill)',ago:95,m:{issues:[6,6],cost:11.85,time:'3h 12m',diff:[418,96],host:'Sprite'},iss:[[1,'Reproduce DST gap in fixture','done'],[2,'Store timestamps as UTC','done'],[3,'Backfill migration','done'],[4,'Export query uses UTC window','done'],[5,'Regression tests','done'],[6,'Changelog','done']],origin:'Spawned from incident #812'},
+ {id:3,t:'Offline sync for field notes',repo:'field-app',kind:'feature',labels:['sync','ios'],s:'needs',step:2,why:'disc',now:'Parked discovery: conflict rule for edits made on two devices isn\'t in the Design. New Design session opened.',ago:180,m:{issues:[4,9],cost:7.10,time:'2h 05m',diff:[612,40],host:'Sprite'},iss:[[1,'Local store schema','done'],[2,'Change journal','done'],[3,'Sync queue','done'],[4,'Background upload','done'],[5,'Merge conflicting edits','park'],[6,'Conflict banner UI','park'],[7,'Attachments','todo'],[8,'Retry with backoff','todo'],[9,'Docs','todo']],origin:'Manual Design'},
+ {id:4,t:'Move CI to self-hosted runners',repo:'infra',kind:null,labels:[],s:'needs',step:2,why:'fault',now:'Tooling fault: gh is not authenticated in the Harness Host. Fix it, then Retry.',ago:12,m:{issues:[2,5],cost:1.95,time:'38m',diff:[88,12],host:'Docker'},iss:[[1,'Inventory current workflows','done'],[2,'Runner image','done'],[3,'Register runners','run'],[4,'Move macOS jobs','todo'],[5,'Cost report','todo']],origin:'Manual Design'},
+ {id:5,t:'Phase sidebar redesign',repo:'hercules',kind:'prototype',labels:['ui'],s:'needs',step:4,why:'try',now:'Ready to try: branch hercules/phase-sidebar built on the laptop',ago:25,m:{issues:[5,5],cost:4.20,time:'1h 22m',diff:[530,210],host:'Laptop'},iss:[[1,'Sidebar model','done'],[2,'Phase rows','done'],[3,'Lock states','done'],[4,'Keyboard nav','done'],[5,'Snapshot tests','done']],origin:'Spawned from Design #31 (round two)'},
+ {id:6,t:'Rate-limit dashboard API',repo:'ledger-api',kind:'feature',labels:['security'],s:'build',step:2,live:1,now:'Executing issue 4 of 7: token bucket middleware',ago:2,m:{issues:[3,7],cost:5.60,time:'1h 10m',diff:[302,18],host:'Sprite'},iss:[[1,'Config schema','done'],[2,'Redis client','done'],[3,'Bucket algorithm','done'],[4,'Middleware','run'],[5,'Per-key overrides','todo'],[6,'Metrics','todo'],[7,'Docs','todo']],origin:'Manual Design'},
+ {id:7,t:'Harness Host reconnect on sleep',repo:'hercules',kind:'feature',labels:['agent','reliability'],s:'build',step:3,live:1,now:'Review: 3 personas reading the diff (security, API, tests)',ago:6,m:{issues:[8,8],cost:9.30,time:'2h 40m',diff:[744,121],host:'Sprite'},iss:[[1,'Event ack cursor','done'],[2,'Resume handshake','done'],[3,'Backoff','done'],[4,'Sprite exec relaunch','done'],[5,'Session resume from disk','done'],[6,'Fake daemon','done'],[7,'Integration test','done'],[8,'Logs','done']],origin:'Spawned from Design #44'},
+ {id:8,t:'Why does cold start take 9s?',repo:'field-app',kind:'investigation',labels:['perf','ios'],s:'build',step:0,live:1,now:'Designing: agent is profiling launch with Instruments traces',ago:1,m:{turns:7,cost:0.85,host:'Laptop'},origin:'Manual Design'},
+ {id:9,t:'Docs search with typo tolerance',repo:'docs-site',kind:'feature',labels:['search'],s:'build',step:1,live:1,now:'Allocating: carving the PRD into issues',ago:4,m:{cost:0.60,time:'6m',host:'Docker'},origin:'Manual Design'},
+ {id:10,t:'Pin ACP schema 0.9',repo:'hercules',kind:'bug',labels:['agent'],s:'build',step:2,live:1,now:'Executing issue 2 of 3: regenerate Swift types',ago:3,m:{issues:[1,3],cost:1.15,time:'21m',diff:[1204,1180],host:'Laptop'},iss:[[1,'Bump schema','done'],[2,'Regenerate types','run'],[3,'Fix call sites','todo']],origin:'Spawned from CI failure'},
+ {id:11,t:'Invoice PDF layout',repo:'ledger-api',kind:'feature',labels:['billing'],s:'review',step:5,pr:{n:418,ci:'pass',rev:'1 approval'},now:'PR #418 open, checks passed, 1 approval',ago:70,m:{issues:[4,4],cost:3.90,time:'58m',diff:[260,74],host:'Sprite'},origin:'Manual Design'},
+ {id:12,t:'Dark mode tokens',repo:'docs-site',kind:'feature',labels:['ui'],s:'review',step:5,pr:{n:96,ci:'fail',rev:'2 comments'},now:'PR #96: 1 check failing (visual diff), 2 review comments',ago:140,m:{issues:[3,3],cost:2.25,time:'44m',diff:[190,88],host:'Docker'},origin:'Manual Design'},
+ {id:13,t:'Terraform state locking',repo:'infra',kind:'bug',labels:['ci'],s:'review',step:5,pr:{n:57,ci:'run',rev:'waiting'},now:'PR #57: checks running, no reviewer yet',ago:15,m:{issues:[2,2],cost:0.95,time:'19m',diff:[42,9],host:'Laptop'},origin:'Manual Design'},
+ {id:14,t:'Grok agent profile',repo:'hercules',kind:'feature',labels:['agent'],s:'done',step:6,now:'Merged as PR #273',ago:60*26,m:{issues:[5,5],cost:6.40,time:'1h 48m',diff:[388,22],host:'Laptop'},origin:'Manual Design'},
+ {id:15,t:'Webhook signature check',repo:'ledger-api',kind:'bug',labels:['security','p1'],s:'done',step:6,now:'Merged as PR #411',ago:60*50,m:{issues:[3,3],cost:2.10,time:'35m',diff:[96,14],host:'Sprite'},origin:'Spawned from flagged Review'},
+ {id:16,t:'Map clustering spike',repo:'field-app',kind:'prototype',labels:['ios'],s:'done',step:6,now:'Shipped and followed up: new Design opened for zoom levels',ago:60*96,m:{issues:[2,2],cost:1.40,time:'27m',diff:[154,3],host:'Laptop'},origin:'Manual Design'},
+ {id:17,t:'Stale worktree warning',repo:'hercules',kind:'feature',labels:['ui'],s:'done',step:6,now:'Merged as PR #270',ago:60*140,m:{issues:[2,2],cost:1.05,time:'22m',diff:[120,8],host:'Laptop'},origin:'Manual Design'},
+ {id:18,t:'Multi-currency ledger',repo:'ledger-api',kind:'feature',labels:['billing'],s:'parked',step:0,now:'Snoozed until Jan 6, waiting on finance sign-off',ago:60*72,m:{turns:24,cost:3.10,host:'Laptop'},origin:'Manual Design'},
+ {id:19,t:'Swap Redis for Valkey',repo:'infra',kind:'investigation',labels:['perf'],s:'parked',step:2,now:'Abandoned after try-out; branch kept for reference',ago:60*200,m:{issues:[3,6],cost:4.75,time:'1h 30m',diff:[210,190],host:'Docker'},origin:'Manual Design'},
+ {id:20,t:'Hand-off checklist in Design window',repo:'hercules',kind:'prototype',labels:['ui'],s:'parked',step:0,now:'Set aside: overlaps with the Brief work',ago:60*30,m:{turns:5,cost:0.40,host:'Laptop'},origin:'Manual Design'}];
+
+W.forEach(w=>{if(!w.m.turns)w.m.turns=Math.round(12+(w.m.issues?w.m.issues[1]*9:6)+w.id*3)});
+const EMO=['🦊','🐙','🦉','🐢','🦋','🐝','🌵','🍄','🌻','🍋','🚀','⛵','🎈','🔭','🧭','🪁','🎲','🧩','🪴','🐳'];
+const NOWICON={q:'q',flag:'flag',disc:'disc',fault:'fault',try:'try'};
+
+const LS='hercules-dash-v3';
+let st={repos:[],labels:[],q:'',group:'none',closed:['done','parked'],gclosed:[],open:[]};
+try{Object.assign(st,JSON.parse(localStorage.getItem(LS)||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem(LS,JSON.stringify({repos:st.repos,labels:st.labels,group:st.group,closed:st.closed,gclosed:st.gclosed}))}catch(e){}};
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const allLabels=w=>[w.kind,...w.labels].filter(Boolean);
+const REPOS=[...new Set(W.map(w=>w.repo))].sort();
+const LABELS=[...KINDS,...[...new Set(W.flatMap(w=>w.labels))].sort()];
+const ago=m=>m<60?`${m}m`:m<60*24?`${Math.round(m/60)}h`:`${Math.round(m/1440)}d`;
+const match=w=>(!st.repos.length||st.repos.includes(w.repo))&&(!st.labels.length||allLabels(w).some(l=>st.labels.includes(l)))&&(!st.q||('#'+w.id+' '+w.t+' '+w.repo+' '+allLabels(w).join(' ')).toLowerCase().includes(st.q.toLowerCase()));
+
+function metrics(w){
+ const m=w.m,cell=(k,v)=>k?`<div title="${k.replace(/<[^>]+>/g,'')}"><dt class="sr">${k}</dt><dd>${v}</dd></div>`:'<div></div>';
+ const prog=m.issues?cell('Issues',`${m.issues[0]}/${m.issues[1]}<span class="mbar"><span style="width:${Math.round(m.issues[0]/m.issues[1]*100)}%"></span></span>`):cell('Issues','<span class="soft">—</span>');
+ let pr=cell();
+ if(w.pr){const c={pass:['ci-pass','check','passed'],fail:['ci-fail','fault','failing'],run:['ci-run','run','running']}[w.pr.ci];pr=cell('Pull request, checks '+c[2],`<span class="${c[0]}">${ic(c[1],13)}</span><a class="prl" href="https://github.com/example-org/${esc(w.repo)}/pull/${w.pr.n}" target="_blank" rel="noopener">#${w.pr.n}</a>`)}
+ return `<dl class="metrics">${[
+  cell('Updated',`<span class="soft">${ago(w.ago)} ago</span>`),prog,
+  m.time?cell('Agent time',`<span class="soft">${ic('run',13)}</span>${m.time}`):cell(),
+  m.diff?cell('Lines',`<span class="add">+${m.diff[0]}</span><span class="del">−${m.diff[1]}</span>`):cell(),
+  cell('Spend','$'+m.cost.toFixed(2)),cell('Turns',`<span class="soft">${ic('chat',13)}</span>${m.turns}`),cell('Host',`<span class="soft">${esc(m.host)}</span>`),pr].join('')}</dl>`;
+}
+function pipe(w){
+ const done=w.s==='done';
+ const bars=STEPS.map((_,i)=>`<i class="${done||i<w.step?'d':i===w.step?'c'+(w.live?' live':''):''}"></i>`).join('');
+ const lbl=done?'Shipped':`${STEPS[w.step]}, ${w.step+1} of 6`;
+ return `<div class="vpipe" role="img" aria-label="Phase: ${lbl}" title="Design › Allocate › Execute › Review › Try › PR. Now: ${lbl}">${bars}</div>`;
+}
+function card(w){
+ const icon=w.why?NOWICON[w.why]:w.s==='review'?'pr':w.s==='done'?'check':w.s==='parked'?'pause':'run';
+ const nowTxt=esc(w.now).replace(/^([^:]+):/,'<em>$1:</em>');
+ return `<article class="card">
+  <div class="lead"><span class="emo" aria-hidden="true">${EMO[(w.id-1)%EMO.length]}</span>${pipe(w)}</div>
+  <div class="cmain">
+   <div class="trow"><button type="button" class="ctitle" data-open="${w.id}">${esc(w.t)}</button><span class="wid">#${w.id}</span></div>
+   <div class="now">${ic(icon)}<span>${nowTxt}</span></div>
+   <div class="labels">${w.kind?`<span class="lab kind k-${w.kind}">${w.kind}</span>`:''}${w.labels.map(l=>`<span class="lab">${esc(l)}</span>`).join('')}<span class="repo">${ic('repo',13)}${esc(w.repo)}</span></div>
+  </div>
+  <div class="side">${metrics(w)}</div>
+ </article>`;
+}
+function render(){
+ const vis=W.filter(match);
+ $('board').innerHTML=SECTIONS.map(s=>{
+  let list=vis.filter(w=>w.s===s.id).sort((a,b)=>s.id==='needs'?b.ago-a.ago:a.ago-b.ago);
+  const exp=!st.closed.includes(s.id);
+  let body;
+  if(!list.length)body=`<p class="empty">${st.repos.length||st.labels.length||st.q?'Nothing here matches the filter.':'Nothing here.'}</p>`;
+  else if(st.group==='repo'){
+   const repos=[...new Set(list.map(w=>w.repo))].sort();
+   body=repos.map(r=>{const k=s.id+'/'+r,g=!st.gclosed.includes(k),items=list.filter(w=>w.repo===r);
+    return `<button type="button" class="grphead" data-grp="${esc(k)}" aria-expanded="${g}"><svg class="chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg>${esc(r)} <span class="rc">${items.length}</span></button><div class="grpbody"${g?'':' hidden'}><div class="cards">${items.map(card).join('')}</div></div>`}).join('');
+  } else body=`<div class="cards">${list.map(card).join('')}</div>`;
+  return `<section class="sec ${s.cls}" id="sec-${s.id}"><button type="button" class="sechead" data-sec="${s.id}" aria-expanded="${exp}"><svg class="chev" width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg><span class="dot"></span><h2>${s.name}</h2><span class="n">${list.length}</span><span class="rule"></span></button><div class="secbody"${exp?'':' hidden'}>${body}</div></section>`;
+ }).join('');
+ const n=st.repos.length+st.labels.length;
+ $('fcount').hidden=!n;$('fcount').textContent=n;
+ $('filters').innerHTML=`<button type="button" class="pill" data-all aria-pressed="${!n}">All</button>`+
+  st.repos.map(r=>`<button type="button" class="pill" data-rm="repo:${esc(r)}" aria-label="Remove repo ${esc(r)}">${ic('repo',12)}${esc(r)} <span class="x">×</span></button>`).join('')+
+  st.labels.map(l=>`<button type="button" class="pill" data-rm="label:${esc(l)}" aria-label="Remove label ${esc(l)}">${esc(l)} <span class="x">×</span></button>`).join('')+
+  (n?`<button type="button" class="clearlink" data-all>Clear filters</button>`:'');
+ $('g-repo').setAttribute('aria-pressed',st.group==='repo');$('g-none').setAttribute('aria-pressed',st.group!=='repo');
+ save();
+}
+function $(id){return document.getElementById(id)}
+
+// modal
+let draft=null;
+function modalList(){
+ const tog=(kind,v,on,count,extra='')=>`<label class="tog"><span class="nm">${extra}${esc(v)}</span><span class="ct">${count}</span><input type="checkbox" data-k="${kind}" value="${esc(v)}"${on?' checked':''}></label>`;
+ $('repoList').innerHTML=REPOS.map(r=>tog('repos',r,draft.repos.includes(r),W.filter(w=>w.repo===r).length,ic('repo',13))).join('');
+ $('labelList').innerHTML=LABELS.map(l=>tog('labels',l,draft.labels.includes(l),W.filter(w=>allLabels(w).includes(l)).length,KINDS.includes(l)?`<span class="lab kind k-${l}" style="padding:3px 6px">kind</span>`:'')).join('');
+ const n=W.filter(w=>(!draft.repos.length||draft.repos.includes(w.repo))&&(!draft.labels.length||allLabels(w).some(l=>draft.labels.includes(l)))).length;
+ $('msum').textContent=`${n} of ${W.length} workflows`;
+ $('mdone').textContent=`Show ${n}`;
+}
+let lastFocus=null;
+function openModal(){draft={repos:[...st.repos],labels:[...st.labels]};lastFocus=document.activeElement;modalList();$('scrim').hidden=false;$('mclose').focus()}
+function closeModal(apply){if(apply){st.repos=draft.repos;st.labels=draft.labels;render()}$('scrim').hidden=true;lastFocus&&lastFocus.focus()}
+$('openFilter').onclick=openModal;
+$('mclose').onclick=()=>closeModal(false);
+$('mdone').onclick=()=>closeModal(true);
+$('mclear').onclick=()=>{draft.repos=[];draft.labels=[];modalList()};
+$('scrim').addEventListener('click',e=>{if(e.target===$('scrim'))closeModal(false)});
+$('scrim').addEventListener('keydown',e=>{
+ if(e.key==='Escape')closeModal(false);
+ if(e.key==='Tab'){const f=[...$('scrim').querySelectorAll('button,input')];const a=f[0],z=f[f.length-1];if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}}
+});
+$('scrim').addEventListener('change',e=>{const c=e.target;if(!c.dataset.k)return;const a=draft[c.dataset.k];c.checked?a.push(c.value):a.splice(a.indexOf(c.value),1);const y=$('scrim').querySelector('.mbody').scrollTop;modalList();$('scrim').querySelector('.mbody').scrollTop=y;$('scrim').querySelector(`input[data-k="${c.dataset.k}"][value="${CSS.escape(c.value)}"]`).focus()});
+$('scrim').addEventListener('click',e=>{const b=e.target.closest('[data-clear]');if(b){draft[b.dataset.clear+'s']=[];modalList()}});
+
+// toast
+let tt;
+function toast(msg){const t=$('toast');t.textContent=msg;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,2200)}
+
+document.addEventListener('click',e=>{
+ const el=e.target.closest('button,a');if(!el)return;
+ const d=el.dataset;
+ if(d.sec){const i=st.closed.indexOf(d.sec);i<0?st.closed.push(d.sec):st.closed.splice(i,1);render();document.querySelector(`[data-sec="${d.sec}"]`).focus()}
+ else if(d.grp){const i=st.gclosed.indexOf(d.grp);i<0?st.gclosed.push(d.grp):st.gclosed.splice(i,1);render();document.querySelector(`[data-grp="${CSS.escape(d.grp)}"]`).focus()}
+ else if(d.open){const w=W.find(x=>x.id===+d.open);toast(`Opens the workflow: ${w.t}`)}
+ else if('all' in d){st.repos=[];st.labels=[];render()}
+ else if(d.rm){const[k,v]=d.rm.split(/:(.*)/);const a=k==='repo'?st.repos:st.labels;a.splice(a.indexOf(v),1);render()}
+});
+$('g-repo').onclick=()=>{st.group='repo';render()};
+$('g-none').onclick=()=>{st.group='none';render()};
+$('newWf').onclick=()=>toast('New Workflow: starts a Design session with a Kind hint picker');
+$('q').addEventListener('input',e=>{st.q=e.target.value;render()});
+render();
+}
+</script>
+</body>
+</html>
