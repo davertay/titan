@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import SwiftUI
 import WorkflowDatabase
@@ -16,6 +17,23 @@ public final class WorkflowCardModel: Identifiable {
   var number: String { "#\(row.workflow.number)" }
   var statusColor: Color { row.workflow.status.name.color }
   var phaseBar: PhaseBar { PhaseBar(phase: row.workflow.phase, status: row.workflow.status) }
+  var nowLine: NowLine { NowLine(text: row.workflow.nowLine, status: row.workflow.status) }
+  var kind: Workflow.Kind? { row.workflow.kind }
+  var labels: [String] { row.labels.sorted(using: .localizedStandard) }
+  var repoName: String { row.repoName }
+
+  /// How much of the status color is mixed into the card's background.
+  var tint: Double {
+    switch row.workflow.status {
+    case .needsYou, .running, .inReview: 0.05
+    case .done: 0.11
+    case .parked: 0
+    }
+  }
+
+  var hasDashedBorder: Bool { row.workflow.status == .parked }
+
+  func cardTapped() {}
 }
 
 extension WorkflowCardModel: Equatable {

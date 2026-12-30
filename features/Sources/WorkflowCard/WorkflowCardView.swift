@@ -4,30 +4,62 @@ import SwiftUI
 public struct WorkflowCardView: View {
   let model: WorkflowCardModel
 
+  @State
+  private var isHovered = false
+
+  private let shape = RoundedRectangle(cornerRadius: 12, style: .circular)
+
   public init(model: WorkflowCardModel) {
     self.model = model
   }
 
   public var body: some View {
-    HStack(alignment: .top, spacing: 14) {
-      WorkflowIconView(emoji: model.emoji, phaseBar: model.phaseBar, color: model.statusColor)
-      HStack(spacing: 8) {
-        Text(model.title)
-          .font(.system(size: 15.5, weight: .semibold))
-        Text(model.number)
-          .font(.system(size: 13).monospacedDigit())
-          .foregroundStyle(Palette.mute)
+    Button {
+      model.cardTapped()
+    } label: {
+      HStack(alignment: .top, spacing: 14) {
+        WorkflowIconView(emoji: model.emoji, phaseBar: model.phaseBar, color: model.statusColor)
+        WorkflowDetailsView(
+          title: model.title,
+          number: model.number,
+          nowLine: model.nowLine,
+          kind: model.kind,
+          labels: model.labels,
+          repoName: model.repoName,
+          color: model.statusColor
+        )
       }
+      .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 16))
+      .background(model.statusColor.mixed(model.tint, over: Palette.panel), in: shape)
+      .overlay {
+        shape.strokeBorder(borderColor, style: StrokeStyle(lineWidth: 1, dash: model.hasDashedBorder ? [3, 3] : []))
+      }
+      .contentShape([.interaction, .focusEffect], shape)
     }
-    .accessibilityElement(children: .combine)
+    .buttonStyle(.plain)
+    .onHover { isHovered = $0 }
+  }
+
+  private var borderColor: Color {
+    isHovered ? model.statusColor : model.statusColor.mixed(0.26, over: Palette.line)
   }
 }
 
 #if DEBUG
-  #Preview {
+  #Preview("Running") {
     WorkflowCardView(model: WorkflowCardModel(row: .preview()))
       .padding()
+      .frame(width: 560)
       .foregroundStyle(Palette.ink)
       .background(Palette.background)
+  }
+
+  #Preview("Parked, dark") {
+    WorkflowCardView(model: WorkflowCardModel(row: .preview(status: .parked)))
+      .padding()
+      .frame(width: 560)
+      .foregroundStyle(Palette.ink)
+      .background(Palette.background)
+      .preferredColorScheme(.dark)
   }
 #endif

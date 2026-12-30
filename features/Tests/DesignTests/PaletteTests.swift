@@ -12,9 +12,13 @@ struct PaletteTests {
       (Palette.inReview, "#7548C9FF", "#B49CFFFF"),
       (Palette.done, "#1B7A3AFF", "#5FCF84FF"),
       (Palette.parked, "#6B6F78FF", "#9A9EA8FF"),
+      (Palette.bug, "#A1201AFF", "#FFB4AEFF"),
+      (Palette.feature, "#1D4FB0FF", "#A8C5FFFF"),
+      (Palette.prototype, "#835C00FF", "#FFD77AFF"),
+      (Palette.investigation, "#11665AFF", "#8EE0D1FF"),
     ]
   )
-  func statusColorsAdaptToAppearance(color: Color, light: String, dark: String) {
+  func colorsAdaptToAppearance(color: Color, light: String, dark: String) {
     #expect(resolve(color, in: .light) == light)
     #expect(resolve(color, in: .dark) == dark)
   }

@@ -7,12 +7,22 @@ public enum Palette {
   public static let ink = Color(light: 0x17181C, dark: 0xECECEE)
   public static let mute = Color(light: 0x5D6068, dark: 0xA1A4AD)
   public static let line = Color(light: 0xE2E2DF, dark: 0x2C2E34)
+  public static let chip = Color(light: 0xF0F0EE, dark: 0x25272C)
 
   public static let needsYou = Color(light: 0x1D5FD6, dark: 0x6EA2FF)
   public static let running = Color(light: 0xD9480F, dark: 0xFF8A4C)
   public static let inReview = Color(light: 0x7548C9, dark: 0xB49CFF)
   public static let done = Color(light: 0x1B7A3A, dark: 0x5FCF84)
   public static let parked = Color(light: 0x6B6F78, dark: 0x9A9EA8)
+
+  public static let bug = Color(light: 0xA1201A, dark: 0xFFB4AE)
+  public static let bugChip = Color(light: 0xFDE2E1, dark: 0x4A1F1E)
+  public static let feature = Color(light: 0x1D4FB0, dark: 0xA8C5FF)
+  public static let featureChip = Color(light: 0xDFEAFE, dark: 0x1D2C4A)
+  public static let prototype = Color(light: 0x835C00, dark: 0xFFD77A)
+  public static let prototypeChip = Color(light: 0xFDF0CF, dark: 0x43361A)
+  public static let investigation = Color(light: 0x11665A, dark: 0x8EE0D1)
+  public static let investigationChip = Color(light: 0xE3F4F1, dark: 0x173D38)
 }
 
 extension Color {
