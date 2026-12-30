@@ -128,7 +128,7 @@ private let english = Locale(identifier: "en_US")
 
 /// Abbreviates large line counts (12,040 becomes 12K) so they fit the metrics column.
 private func compactLines(_ value: Int) -> String {
-  value < 10_000 ? "\(value)" : value.formatted(.number.notation(.compactName))
+  value < 10_000 ? "\(value)" : value.formatted(.number.notation(.compactName).locale(english))
 }
 
 private func count(_ value: Int, _ noun: String) -> String {
