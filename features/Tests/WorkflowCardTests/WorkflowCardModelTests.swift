@@ -1,5 +1,4 @@
 import Design
-import Foundation
 import Testing
 import WorkflowDatabase
 
@@ -10,24 +9,8 @@ import WorkflowDatabase
 struct WorkflowCardModelTests {
   @Test
   func displayStateFollowsTheRow() {
-    var row = WorkflowRow(
-      workflow: Workflow(
-        id: UUID(),
-        number: 1234,
-        emoji: "🦊",
-        title: "Retry policy",
-        repoID: UUID(),
-        status: .running,
-        phase: .execute,
-        nowLine: "",
-        spend: 0,
-        turns: 0,
-        host: "Laptop",
-        updatedAt: Date(timeIntervalSince1970: 1_234_567_890)
-      ),
-      repoName: "ledger",
-      labels: []
-    )
+    var row = WorkflowRow.preview(number: 1234, title: "Retry policy", status: .running, phase: .execute)
+    row.workflow.emoji = "🦊"
     let model = WorkflowCardModel(row: row)
     #expect(model.emoji == "🦊")
     #expect(model.title == "Retry policy")

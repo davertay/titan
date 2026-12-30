@@ -169,20 +169,11 @@ struct WorkflowMetricsTests {
 private typealias Metric = WorkflowMetrics.Metric
 
 private func row(_ update: (inout Workflow) -> Void = { _ in }) -> WorkflowRow {
-  var workflow = Workflow(
-    id: UUID(),
-    number: 1,
-    emoji: "🦊",
-    title: "",
-    repoID: UUID(),
-    status: .running,
-    phase: .execute,
-    nowLine: "",
-    spend: 11.8,
-    turns: 72,
-    host: "Sprite",
-    updatedAt: now.addingTimeInterval(-5 * 60)
-  )
-  update(&workflow)
-  return WorkflowRow(workflow: workflow, repoName: "ledger", labels: [])
+  var row = WorkflowRow.preview(issueProgress: nil, linesChanged: nil, agentSeconds: nil, pullRequest: nil)
+  row.workflow.spend = 11.8
+  row.workflow.turns = 72
+  row.workflow.host = "Sprite"
+  row.workflow.updatedAt = now.addingTimeInterval(-5 * 60)
+  update(&row.workflow)
+  return row
 }
