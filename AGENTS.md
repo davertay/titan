@@ -32,7 +32,7 @@ logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 
 ## Key Patterns
 
-**Standalone modules**: One module per major feature in `features/`. Feature modules do not import each other — only App wires them together. `PreviewHarness` is not a feature: it holds the support code for `make screenshot`.
+**Standalone modules**: One module per major feature in `features/`. A parent feature may import a child feature it composes, one way only (`WorkflowDashboard` imports `WorkflowCard`). Sibling features never import each other, and `App` does the top-level wiring. `PreviewHarness` is not a feature: it holds the support code for `make screenshot`.
 
 **Dependency injection via [swift-dependencies](https://github.com/pointfreeco/swift-dependencies)**: Calendar, current date (`date.now`), and UUID generation are injected via `@Dependency`. Override these in tests using `withDependencies { ... }`.
 

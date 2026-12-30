@@ -1,5 +1,6 @@
 #if DEBUG
   import PreviewHarness
+  import WorkflowCard
   import WorkflowDatabase
 
   extension PreviewScreen {
@@ -11,6 +12,9 @@
       },
       PreviewScreen("dashboard-empty") {
         AppContentView(model: AppModel())
+      },
+      PreviewScreen("cards") {
+        WorkflowCardVariantsView()
       },
     ]
   }

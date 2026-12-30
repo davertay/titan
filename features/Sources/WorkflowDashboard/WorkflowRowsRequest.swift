@@ -1,13 +1,6 @@
 import SQLiteData
+import WorkflowCard
 import WorkflowDatabase
-
-struct WorkflowRow: Equatable, Identifiable, Sendable {
-  var workflow: Workflow
-  var repoName: String
-  var labels: [String]
-
-  var id: Workflow.ID { workflow.id }
-}
 
 /// Every workflow, least recently updated first, with its labels in alphabetical order.
 struct WorkflowRowsRequest: FetchKeyRequest {

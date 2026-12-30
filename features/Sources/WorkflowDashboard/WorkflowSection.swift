@@ -1,8 +1,9 @@
+import WorkflowCard
 import WorkflowDatabase
 
 struct WorkflowSection: Equatable, Identifiable {
   let status: Workflow.Status.Name
-  var rows: [WorkflowRow]
+  var cards: [WorkflowCardModel]
 
   var id: Workflow.Status.Name { status }
 

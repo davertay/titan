@@ -21,6 +21,7 @@ let package = Package(
       dependencies: [
         "Design",
         "PreviewHarness",
+        "WorkflowCard",
         "WorkflowDashboard",
         .product(name: "Core", package: "core"),
         .product(name: "WorkflowDatabase", package: "core"),
@@ -61,9 +62,25 @@ let package = Package(
     ),
 
     .target(
+      name: "WorkflowCard",
+      dependencies: [
+        "Design",
+        .product(name: "WorkflowDatabase", package: "core"),
+      ]
+    ),
+    .testTarget(
+      name: "WorkflowCardTests",
+      dependencies: [
+        "WorkflowCard",
+        .product(name: "CustomDump", package: "swift-custom-dump"),
+      ]
+    ),
+
+    .target(
       name: "WorkflowDashboard",
       dependencies: [
         "Design",
+        "WorkflowCard",
         .product(name: "WorkflowDatabase", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),

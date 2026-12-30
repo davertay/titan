@@ -4,6 +4,7 @@ import Foundation
 import Observation
 import SQLiteData
 import Testing
+import WorkflowCard
 import WorkflowDatabase
 
 @testable import WorkflowDashboard
@@ -19,7 +20,7 @@ extension BaseSuite {
     func emptyDatabaseShowsEverySectionInOrder() {
       let model = WorkflowDashboardModel()
       #expect(model.sections.map(\.title) == ["Needs You", "Running", "In Review", "Done", "Parked"])
-      #expect(model.sections.allSatisfy { $0.rows.isEmpty })
+      #expect(model.sections.allSatisfy { $0.cards.isEmpty })
     }
 
     @Test
@@ -72,7 +73,7 @@ extension BaseSuite {
       }
       let model = WorkflowDashboardModel()
       expectNoDifference(
-        model.sections.first { $0.status == .running }?.rows,
+        model.sections.first { $0.status == .running }?.cards.map(\.row),
         [
           WorkflowRow(workflow: labeled, repoName: "ledger", labels: ["billing", "security"]),
           WorkflowRow(workflow: unlabeled, repoName: "docs", labels: []),
@@ -97,6 +98,47 @@ extension BaseSuite {
       }
     }
 
+    @Test
+    func changedWorkflowKeepsItsCard() async throws {
+      try insert(.mock(1, .running), .mock(2, .running, updated: 1))
+      let model = WorkflowDashboardModel()
+      let card = try #require(findCard(1, in: model))
+      let otherCard = try #require(findCard(2, in: model))
+
+      try await database.write { try Workflow.find(UUID(-1)).update { $0.title = "Renamed" }.execute($0) }
+      try await wait { card.row.workflow.title == "Renamed" }
+      #expect(findCard(1, in: model) === card)
+
+      try await expectUpdate(of: model, to: [.running: [2], .parked: [1]]) {
+        try database.write { try Workflow.find(UUID(-1)).update { $0.status = .parked }.execute($0) }
+      }
+      #expect(card.row.workflow.status == .parked)
+      #expect(findCard(1, in: model) === card)
+      #expect(findCard(2, in: model) === otherCard)
+    }
+
+    @Test
+    func removedCardIsReleased() async throws {
+      try insert(.mock(1, .running), .mock(2, .running))
+      let model = WorkflowDashboardModel()
+      weak let removed = findCard(1, in: model)
+      #expect(removed != nil)
+      try await expectUpdate(of: model, to: [.running: [2]]) {
+        try database.write { try Workflow.find(UUID(-1)).delete().execute($0) }
+      }
+      #expect(removed == nil)
+    }
+
+    private func findCard(_ number: Int, in model: WorkflowDashboardModel) -> WorkflowCardModel? {
+      model.sections.flatMap(\.cards).first { $0.row.workflow.number == number }
+    }
+
+    private func wait(until condition: () -> Bool) async throws {
+      while !condition() {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+    }
+
     private func insert(_ workflows: Workflow...) throws {
       try database.write { db in
         try Workflow.insert { workflows }.execute(db)
@@ -104,7 +146,7 @@ extension BaseSuite {
     }
 
     private func numbers(in model: WorkflowDashboardModel) -> [Workflow.Status.Name: [Int]] {
-      Dictionary(uniqueKeysWithValues: model.sections.map { ($0.status, $0.rows.map(\.workflow.number)) })
+      Dictionary(uniqueKeysWithValues: model.sections.map { ($0.status, $0.cards.map(\.row.workflow.number)) })
     }
 
     /// Fails if observers of `sections` aren't notified, and times out if it never reaches `expected`.
@@ -120,9 +162,7 @@ extension BaseSuite {
           confirm()
         }
         try change()
-        while numbers(in: model).filter({ !$0.value.isEmpty }) != expected {
-          try await Task.sleep(for: .milliseconds(10))
-        }
+        try await wait { numbers(in: model).filter { !$0.value.isEmpty } == expected }
       }
     }
   }

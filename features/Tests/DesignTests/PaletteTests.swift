@@ -19,6 +19,13 @@ struct PaletteTests {
     #expect(resolve(color, in: .dark) == dark)
   }
 
+  @Test
+  func mixesLikeCSS() {
+    let color = Palette.running.mixed(0.55, over: Palette.line)
+    #expect(resolve(color, in: .light) == "#DD8D6DFF")
+    #expect(resolve(color, in: .dark) == "#A06141FF")
+  }
+
   private func resolve(_ color: Color, in colorScheme: ColorScheme) -> String {
     var environment = EnvironmentValues()
     environment.colorScheme = colorScheme

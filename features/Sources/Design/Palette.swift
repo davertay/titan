@@ -3,6 +3,7 @@ import SwiftUI
 /// Shared colors that adapt to light and dark appearance.
 public enum Palette {
   public static let background = Color(light: 0xF3F3F1, dark: 0x111214)
+  public static let panel = Color(light: 0xFFFFFF, dark: 0x1A1B1F)
   public static let ink = Color(light: 0x17181C, dark: 0xECECEE)
   public static let mute = Color(light: 0x5D6068, dark: 0xA1A4AD)
   public static let line = Color(light: 0xE2E2DF, dark: 0x2C2E34)
@@ -15,6 +16,11 @@ public enum Palette {
 }
 
 extension Color {
+  /// Mixes `fraction` of this color with the rest of `base`, like CSS `color-mix(in srgb, …)`.
+  public func mixed(_ fraction: Double, over base: Color) -> Color {
+    base.mix(with: self, by: fraction, in: .device)
+  }
+
   fileprivate init(light: UInt32, dark: UInt32) {
     self.init(
       nsColor: NSColor(name: nil) { appearance in
