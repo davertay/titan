@@ -1,0 +1,29 @@
+import PreviewHarness
+import SwiftUI
+
+public struct AppScene: Scene {
+  @Bindable
+  var model: AppModel
+
+  #if DEBUG
+    private let previewScreen = PreviewLaunch.requestedScreen(in: PreviewScreen.all)
+  #endif
+
+  public init(model: AppModel) {
+    self.model = model
+  }
+
+  public var body: some Scene {
+    WindowGroup {
+      #if DEBUG
+        if let previewScreen {
+          PreviewScreenView(screen: previewScreen)
+        } else {
+          AppContentView(model: model)
+        }
+      #else
+        AppContentView(model: model)
+      #endif
+    }
+  }
+}

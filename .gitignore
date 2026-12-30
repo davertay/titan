@@ -17,3 +17,6 @@ xcuserdata/
 .swiftpm
 .build/
 
+
+# Screenshots
+/tmp/

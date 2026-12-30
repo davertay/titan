@@ -7,8 +7,6 @@ struct titanApp: App {
   var model = AppModel()
 
   var body: some Scene {
-    WindowGroup {
-      AppContentView(model: model)
-    }
+    AppScene(model: model)
   }
 }

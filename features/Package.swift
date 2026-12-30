@@ -19,6 +19,7 @@ let package = Package(
       name: "App",
       dependencies: [
         "Design",
+        "PreviewHarness",
         .product(name: "Core", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
       ]
@@ -27,6 +28,7 @@ let package = Package(
       name: "AppTests",
       dependencies: [
         "App",
+        "PreviewHarness",
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "CustomDump", package: "swift-custom-dump"),
       ]
@@ -39,6 +41,16 @@ let package = Package(
       name: "DesignTests",
       dependencies: [
         "Design"
+      ]
+    ),
+
+    .target(
+      name: "PreviewHarness"
+    ),
+    .testTarget(
+      name: "PreviewHarnessTests",
+      dependencies: [
+        "PreviewHarness"
       ]
     ),
   ],
