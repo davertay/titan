@@ -51,16 +51,11 @@ public final class WorkflowDashboardModel {
       let oldestFirst = cardsByStatus[status, default: []]
       return WorkflowSection(
         status: status,
-        cards: status == .needsYou ? oldestFirst : oldestFirst.sorted { isNewer($0.row, $1.row) }
+        cards: status == .needsYou ? oldestFirst : oldestFirst.reversed()
       )
     }
     if sections != updatedSections {
       sections = updatedSections
     }
   }
-}
-
-// Reversing the oldest-first rows instead would also reverse the numbers of workflows updated together.
-private func isNewer(_ lhs: WorkflowRow, _ rhs: WorkflowRow) -> Bool {
-  (rhs.workflow.updatedAt, lhs.workflow.number) < (lhs.workflow.updatedAt, rhs.workflow.number)
 }

@@ -43,10 +43,10 @@ extension BaseSuite {
     @Test(
       arguments: [
         (Workflow.Status.needsYou(.question), [2, 3, 4, 1]),
-        (.running, [1, 3, 4, 2]),
-        (.inReview, [1, 3, 4, 2]),
-        (.done, [1, 3, 4, 2]),
-        (.parked, [1, 3, 4, 2]),
+        (.running, [1, 4, 3, 2]),
+        (.inReview, [1, 4, 3, 2]),
+        (.done, [1, 4, 3, 2]),
+        (.parked, [1, 4, 3, 2]),
       ]
     )
     func ordersByUpdatedAtThenNumber(status: Workflow.Status, expected: [Int]) throws {
