@@ -33,7 +33,10 @@ let package = Package(
       dependencies: [
         "App",
         "PreviewHarness",
+        .product(name: "WorkflowDatabase", package: "core"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "CustomDump", package: "swift-custom-dump"),
       ]
     ),
@@ -72,7 +75,10 @@ let package = Package(
     .testTarget(
       name: "WorkflowCardTests",
       dependencies: [
+        "Design",
         "WorkflowCard",
+        .product(name: "WorkflowDatabase", package: "core"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "CustomDump", package: "swift-custom-dump"),
       ]
@@ -91,8 +97,12 @@ let package = Package(
     .testTarget(
       name: "WorkflowDashboardTests",
       dependencies: [
+        "WorkflowCard",
         "WorkflowDashboard",
+        .product(name: "WorkflowDatabase", package: "core"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "CustomDump", package: "swift-custom-dump"),
       ]
     ),
