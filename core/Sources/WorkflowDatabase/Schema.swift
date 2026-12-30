@@ -9,6 +9,15 @@ extension DependencyValues {
     try migrate(database)
     defaultDatabase = database
   }
+
+  #if DEBUG
+    /// Opens an empty in-memory database, whatever the context. Call instead of `bootstrapDatabase()`.
+    public mutating func bootstrapThrowawayDatabase() throws {
+      let database = try DatabaseQueue()
+      try migrate(database)
+      defaultDatabase = database
+    }
+  #endif
 }
 
 // SQLiteData's default path is shared by every unsandboxed app that uses the library, and a debug
