@@ -164,4 +164,16 @@ struct WorkflowMetricsView: View {
     .foregroundStyle(Palette.ink)
     .background(Palette.panel)
   }
+
+  #Preview("Large diff") {
+    let lines = Workflow.LinesChanged(added: 12384, removed: 9650)
+    let row = WorkflowRow.preview(issueProgress: nil, linesChanged: lines, agentSeconds: nil)
+    WorkflowMetricsView(
+      metrics: WorkflowMetrics(workflow: row.workflow, now: WorkflowRow.previewNow),
+      color: Palette.running
+    ) {}
+    .padding()
+    .foregroundStyle(Palette.ink)
+    .background(Palette.panel)
+  }
 #endif

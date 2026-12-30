@@ -4,7 +4,11 @@ import WorkflowDashboard
 @MainActor
 @Observable
 public final class AppModel {
-  let dashboard = WorkflowDashboardModel()
+  let dashboard: WorkflowDashboardModel
 
-  public init() {}
+  public init(
+    dashboard: WorkflowDashboardModel = WorkflowDashboardModel()
+  ) {
+    self.dashboard = dashboard
+  }
 }

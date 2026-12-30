@@ -96,8 +96,8 @@ extension WorkflowMetrics.IssueProgress {
 extension WorkflowMetrics.LinesChanged {
   fileprivate init(_ lines: Workflow.LinesChanged) {
     self.init(
-      added: "+\(lines.added)",
-      removed: "−\(lines.removed)",
+      added: "+\(compactLines(lines.added))",
+      removed: "−\(compactLines(lines.removed))",
       accessibilityLabel: "\(count(lines.added, "line")) added, \(lines.removed) removed"
     )
   }
@@ -125,6 +125,11 @@ extension Workflow.PullRequest.Checks {
 }
 
 private let english = Locale(identifier: "en_US")
+
+/// Abbreviates large line counts (12,040 becomes 12K) so they fit the metrics column.
+private func compactLines(_ value: Int) -> String {
+  value < 10_000 ? "\(value)" : value.formatted(.number.notation(.compactName))
+}
 
 private func count(_ value: Int, _ noun: String) -> String {
   "\(value) \(noun)\(value == 1 ? "" : "s")"

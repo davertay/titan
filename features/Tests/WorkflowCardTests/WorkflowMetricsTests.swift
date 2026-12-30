@@ -54,6 +54,19 @@ struct WorkflowMetricsTests {
     )
   }
 
+  @Test(
+    arguments: [
+      (9_999, "+9999"),
+      (10_000, "+10K"),
+      (123_456, "+123K"),
+      (1_234_567, "+1.2M"),
+    ]
+  )
+  func largeLineCountsAreCompact(added: Int, text: String) {
+    let metrics = WorkflowCardModel(row: row { $0.linesChanged = Workflow.LinesChanged(added: added, removed: 0) }).metrics
+    #expect(metrics.linesChanged?.added == text)
+  }
+
   @Test
   func missingIssueProgressShowsADashAndOthersAreBlank() {
     let metrics = WorkflowCardModel(row: row()).metrics
