@@ -19,6 +19,8 @@ struct PhaseBarView: View {
           } animation: { _ in
             .easeInOut(duration: 0.7)
           }
+          // Stops the pulse from also animating position changes, such as when the window resizes.
+          .geometryGroup()
         } else {
           shape
         }
