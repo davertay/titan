@@ -25,7 +25,12 @@
         }
         .padding(20)
       }
-      .frame(minWidth: 880, idealWidth: 1720, minHeight: 320, idealHeight: 1060)
+      .frame(
+        minWidth: WorkflowCardView.minimumContainerWidth,
+        idealWidth: 1720,
+        minHeight: 320,
+        idealHeight: 1060
+      )
       .foregroundStyle(Palette.ink)
       .background(Palette.background)
     }

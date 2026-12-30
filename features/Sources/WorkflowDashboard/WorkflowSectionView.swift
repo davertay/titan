@@ -39,6 +39,6 @@ struct WorkflowSectionView: View {
       WorkflowSectionView(section: WorkflowSection(status: .parked, cards: [])) {}
     }
     .padding()
-    .frame(width: 880)
+    .frame(width: WorkflowCardView.minimumContainerWidth)
   }
 #endif

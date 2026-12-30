@@ -1,6 +1,7 @@
 import Dependencies
 import Design
 import SwiftUI
+import WorkflowCard
 import WorkflowDatabase
 
 public struct WorkflowDashboardView: View {
@@ -29,6 +30,7 @@ public struct WorkflowDashboardView: View {
     .background(Palette.background)
     .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search title, #number, repo")
     .toolbar { WorkflowDashboardToolbar(model: model) }
+    .frame(minWidth: WorkflowCardView.minimumContainerWidth)
   }
 }
 

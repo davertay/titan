@@ -3,6 +3,10 @@ import Design
 import SwiftUI
 
 public struct WorkflowCardView: View {
+  /// The narrowest container that fits a full card and its margins.
+  /// Depends on the column widths in `WorkflowMetricsView`.
+  public static let minimumContainerWidth: CGFloat = 880
+
   let model: WorkflowCardModel
 
   @State
@@ -58,7 +62,7 @@ public struct WorkflowCardView: View {
     let _ = prepareDependencies { $0.date.now = WorkflowRow.previewNow }
     WorkflowCardView(model: WorkflowCardModel(row: .preview()))
       .padding()
-      .frame(width: 880)
+      .frame(width: WorkflowCardView.minimumContainerWidth)
       .foregroundStyle(Palette.ink)
       .background(Palette.background)
   }
@@ -67,7 +71,7 @@ public struct WorkflowCardView: View {
     let _ = prepareDependencies { $0.date.now = WorkflowRow.previewNow }
     WorkflowCardView(model: WorkflowCardModel(row: .preview(status: .parked)))
       .padding()
-      .frame(width: 880)
+      .frame(width: WorkflowCardView.minimumContainerWidth)
       .foregroundStyle(Palette.ink)
       .background(Palette.background)
       .preferredColorScheme(.dark)
