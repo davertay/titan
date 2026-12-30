@@ -25,7 +25,7 @@ struct WorkflowDetailsView: View {
       HStack(alignment: .bottom, spacing: 5) {
         FlowLayout(spacing: 5) {
           if let kind {
-            ChipView(text: kind.name, weight: .semibold, color: kind.color, background: kind.chipColor)
+            ChipView(text: kind.title, weight: .semibold, color: kind.color, background: kind.chipColor)
           }
           ForEach(labels, id: \.self) { label in
             ChipView(text: label)

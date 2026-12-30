@@ -3,7 +3,7 @@ import SwiftUI
 import WorkflowDatabase
 
 extension Workflow.Kind {
-  var name: String {
+  var title: String {
     switch self {
     case .bug: "bug"
     case .feature: "feature"

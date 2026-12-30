@@ -108,9 +108,19 @@ extension WorkflowMetrics.PullRequest {
     self.init(
       number: "#\(pullRequest.number)",
       checks: pullRequest.checks,
-      accessibilityLabel: "Pull request \(pullRequest.number), checks \(pullRequest.checks.rawValue)",
+      accessibilityLabel: "Pull request \(pullRequest.number), checks \(pullRequest.checks.title)",
       linkAccessibilityLabel: "Open pull request \(pullRequest.number)"
     )
+  }
+}
+
+extension Workflow.PullRequest.Checks {
+  fileprivate var title: String {
+    switch self {
+    case .passed: "passed"
+    case .failing: "failing"
+    case .running: "running"
+    }
   }
 }
 

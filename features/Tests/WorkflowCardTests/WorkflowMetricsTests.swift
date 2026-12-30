@@ -124,6 +124,18 @@ struct WorkflowMetricsTests {
     #expect(model.metrics.issueProgress.fraction == fraction)
   }
 
+  @Test(
+    arguments: [
+      (.passed, "Pull request 418, checks passed"),
+      (.failing, "Pull request 418, checks failing"),
+      (.running, "Pull request 418, checks running"),
+    ] as [(Workflow.PullRequest.Checks, String)]
+  )
+  func pullRequestLabelDescribesChecks(checks: Workflow.PullRequest.Checks, accessibilityLabel: String) {
+    let model = WorkflowCardModel(row: row { $0.pullRequest = Workflow.PullRequest(number: 418, checks: checks) })
+    #expect(model.metrics.pullRequest?.accessibilityLabel == accessibilityLabel)
+  }
+
   @Test
   func singularNouns() {
     let metrics = WorkflowCardModel(
