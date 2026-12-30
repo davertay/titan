@@ -15,6 +15,7 @@
 		4127FA92318FE5869144BA0F /* Makefile */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.make; path = Makefile; sourceTree = "<group>"; };
 		44E7172C0341A18697A53AF0 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		731BF4213CB6E20AE88A01DD /* core */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = core; sourceTree = "<group>"; };
+		A1F3C75B20D94E68B7C2509D /* AGENTS.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = AGENTS.md; sourceTree = "<group>"; };
 		EAA4347EDD9DA88A1DC5207E /* CLAUDE.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = CLAUDE.md; sourceTree = "<group>"; };
 		F62719F3AB4A7B7043569FC1 /* titan.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = titan.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -42,6 +43,7 @@
 		83D29EFD3DD2CFA972F10A04 = {
 			isa = PBXGroup;
 			children = (
+				A1F3C75B20D94E68B7C2509D /* AGENTS.md */,
 				EAA4347EDD9DA88A1DC5207E /* CLAUDE.md */,
 				4127FA92318FE5869144BA0F /* Makefile */,
 				44E7172C0341A18697A53AF0 /* README.md */,

@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 ## Commands
 
@@ -9,6 +9,7 @@ make build        # Build the entire project
 make test         # Run all tests
 make lint         # Check formatting and comments
 make format       # Fix formatting
+make screenshot   # Launch the app and save a PNG of its window
 ```
 
 Run `make format` before committing, and `make lint` to check.
@@ -31,11 +32,27 @@ logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 
 ## Key Patterns
 
-**Standalone modules**: One module per major feature in `features/`. Feature modules do not import each other — only App wires them together.
+**Standalone modules**: One module per major feature in `features/`. Feature modules do not import each other — only App wires them together. `PreviewHarness` is not a feature: it holds the support code for `make screenshot`.
 
 **Dependency injection via [swift-dependencies](https://github.com/pointfreeco/swift-dependencies)**: Calendar, current date (`date.now`), and UUID generation are injected via `@Dependency`. Override these in tests using `withDependencies { ... }`.
 
 **Testing framework**: Uses Swift Testing (`@Test`, `@Suite` macros), not XCTest
+
+## Screenshots
+
+Use `make screenshot` to check UI changes visually. It builds and launches the app, saves a PNG of the window, prints its path, and quits.
+
+```bash
+make screenshot                             # Normal launch, saved to tmp/titan.png
+make screenshot SCREEN=app                  # Open one screen directly, saved to tmp/titan-app.png
+make screenshot SCREEN=app OUTPUT=/tmp/a.png
+```
+
+`SCREEN` is the id of a `PreviewScreen` listed in `features/Sources/App/PreviewScreens.swift`. To add one, append an entry there that builds the view with a model seeded with test data. An unknown id fails and prints the available ones.
+
+Preview screens and their test data are debug only: wrap them in `#if DEBUG`.
+
+If the script cannot capture the window, see the permissions and exit codes at the top of `scripts/screenshot.sh`.
 
 ## Comments
 

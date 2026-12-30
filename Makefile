@@ -1,4 +1,4 @@
-.PHONY: help build test test-core test-features lint format
+.PHONY: help build test test-core test-features lint format screenshot
 
 help:
 	@echo "make build - build the entire project"
@@ -7,6 +7,7 @@ help:
 	@echo "make test-features - test the features package"
 	@echo "make lint - check formatting and comments"
 	@echo "make format - fix formatting in place"
+	@echo "make screenshot [SCREEN=id] [OUTPUT=path] - launch the app and save a PNG of its window"
 
 build:
 	xcodebuild build \
@@ -30,3 +31,6 @@ lint:
 
 format:
 	./scripts/lint.sh format
+
+screenshot:
+	./scripts/screenshot.sh "$(SCREEN)" "$(OUTPUT)"
