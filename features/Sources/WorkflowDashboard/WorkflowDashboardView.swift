@@ -39,7 +39,7 @@ public struct WorkflowDashboardView: View {
       try! $0.seedDatabaseForPreviews()
     }
     WorkflowDashboardView(model: WorkflowDashboardModel())
-      .frame(width: 900, height: 900)
+      .frame(width: 1000, height: 900)
   }
 
   #Preview("Empty") {
@@ -47,6 +47,6 @@ public struct WorkflowDashboardView: View {
       try! $0.bootstrapDatabase()
     }
     WorkflowDashboardView(model: WorkflowDashboardModel())
-      .frame(width: 900, height: 500)
+      .frame(width: 1000, height: 500)
   }
 #endif

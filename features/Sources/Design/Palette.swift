@@ -15,6 +15,10 @@ public enum Palette {
   public static let done = Color(light: 0x1B7A3A, dark: 0x5FCF84)
   public static let parked = Color(light: 0x6B6F78, dark: 0x9A9EA8)
 
+  public static let link = Color(light: 0x0B57D0, dark: 0x8AB4F8)
+  public static let linkHover = Color(light: 0x0842A0, dark: 0xAECBFA)
+  public static let negative = Color(light: 0xC0362C, dark: 0xFF8A80)
+
   public static let bug = Color(light: 0xA1201A, dark: 0xFFB4AE)
   public static let bugChip = Color(light: 0xFDE2E1, dark: 0x4A1F1E)
   public static let feature = Color(light: 0x1D4FB0, dark: 0xA8C5FF)

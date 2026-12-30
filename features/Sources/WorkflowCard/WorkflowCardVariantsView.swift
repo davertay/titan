@@ -1,31 +1,74 @@
 #if DEBUG
+  import Dependencies
   import Design
   import SwiftUI
   import WorkflowDatabase
 
-  /// Cards for every phase, kind, status and attention reason, then the awkward layouts.
+  /// Cards for every mix of metrics, phase, kind, status and attention reason, then the awkward layouts.
   public struct WorkflowCardVariantsView: View {
     let models: [WorkflowCardModel]
 
     public init() {
-      models = Self.rows.map(WorkflowCardModel.init)
+      models = withDependencies {
+        $0.date.now = WorkflowRow.previewNow
+      } operation: {
+        Self.rows.map(WorkflowCardModel.init)
+      }
     }
 
     public var body: some View {
       ScrollView {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 440), spacing: 8, alignment: .top)], spacing: 8) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 820), spacing: 8, alignment: .top)], spacing: 8) {
           ForEach(models) { model in
             WorkflowCardView(model: model)
           }
         }
         .padding(20)
       }
-      .frame(minWidth: 480, idealWidth: 1100, minHeight: 320, idealHeight: 1060)
+      .frame(minWidth: 880, idealWidth: 1720, minHeight: 320, idealHeight: 1060)
       .foregroundStyle(Palette.ink)
       .background(Palette.background)
     }
 
     static var rows: [WorkflowRow] {
+      let checks = Workflow.PullRequest.Checks.allCases.enumerated()
+        .map { index, checks in
+          WorkflowRow.preview(
+            number: index + 41,
+            title: "All metrics, checks \(checks.rawValue)",
+            status: .inReview,
+            phase: .pr,
+            nowLine: "PR #418 open",
+            pullRequest: Workflow.PullRequest(number: 418, checks: checks)
+          )
+        }
+      let metrics: [WorkflowRow] = [
+        .preview(
+          number: 44,
+          title: "Wide metrics",
+          issueProgress: Workflow.IssueProgress(completed: 12, total: 48),
+          linesChanged: Workflow.LinesChanged(added: 12_040, removed: 11_800),
+          agentSeconds: 27 * 60 * 60 + 5 * 60,
+          pullRequest: Workflow.PullRequest(number: 12_345, checks: .running)
+        ),
+        .preview(number: 45, title: "Only agent time", issueProgress: nil, linesChanged: nil),
+        .preview(number: 46, title: "Only lines changed", issueProgress: nil, agentSeconds: nil),
+        .preview(
+          number: 47,
+          title: "Only a pull request",
+          issueProgress: nil,
+          linesChanged: nil,
+          agentSeconds: nil,
+          pullRequest: Workflow.PullRequest(number: 418, checks: .passed)
+        ),
+        .preview(
+          number: 48,
+          title: "Missing metrics",
+          issueProgress: nil,
+          linesChanged: nil,
+          agentSeconds: nil
+        ),
+      ]
       let phases = Workflow.Phase.allCases.enumerated()
         .map { index, phase in
           WorkflowRow.preview(number: index + 1, title: "Running, \(phase.rawValue)", phase: phase)
@@ -70,7 +113,7 @@
           labels: ["sync", "ios", "reliability", "billing", "security", "perf", "agent"]
         ),
       ]
-      return phases + kinds + reasons + others
+      return checks + metrics + phases + kinds + reasons + others
     }
   }
 

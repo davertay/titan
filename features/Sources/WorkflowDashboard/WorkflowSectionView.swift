@@ -1,3 +1,4 @@
+import Dependencies
 import Design
 import SwiftUI
 import WorkflowCard
@@ -32,11 +33,12 @@ struct WorkflowSectionView: View {
 
 #if DEBUG
   #Preview {
+    let _ = prepareDependencies { $0.date.now = WorkflowRow.previewNow }
     VStack(spacing: 28) {
       WorkflowSectionView(section: WorkflowSection(status: .running, cards: [WorkflowCardModel(row: .preview())])) {}
       WorkflowSectionView(section: WorkflowSection(status: .parked, cards: [])) {}
     }
     .padding()
-    .frame(width: 600)
+    .frame(width: 880)
   }
 #endif

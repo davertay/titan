@@ -13,7 +13,7 @@ public struct AppContentView: View {
 
   public var body: some View {
     WorkflowDashboardView(model: model.dashboard)
-      .frame(minWidth: 480, minHeight: 320)
+      .frame(minWidth: 880, minHeight: 320)
   }
 }
 

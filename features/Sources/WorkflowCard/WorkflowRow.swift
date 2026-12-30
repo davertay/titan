@@ -18,6 +18,9 @@ public struct WorkflowRow: Equatable, Identifiable, Sendable {
 
 #if DEBUG
   extension WorkflowRow {
+    /// The current date to use with `preview`, five minutes after it was last updated.
+    public static let previewNow = Date(timeIntervalSince1970: 1_234_567_890)
+
     public static func preview(
       number: Int = 6,
       title: String = "Rate-limit dashboard API",
@@ -25,7 +28,11 @@ public struct WorkflowRow: Equatable, Identifiable, Sendable {
       status: Workflow.Status = .running,
       phase: Workflow.Phase = .execute,
       nowLine: String = "Executing issue 4 of 7: token bucket middleware",
-      labels: [String] = ["security"]
+      labels: [String] = ["security"],
+      issueProgress: Workflow.IssueProgress? = Workflow.IssueProgress(completed: 3, total: 7),
+      linesChanged: Workflow.LinesChanged? = Workflow.LinesChanged(added: 302, removed: 18),
+      agentSeconds: Int? = 70 * 60,
+      pullRequest: Workflow.PullRequest? = nil
     ) -> Self {
       WorkflowRow(
         workflow: Workflow(
@@ -38,10 +45,14 @@ public struct WorkflowRow: Equatable, Identifiable, Sendable {
           status: status,
           phase: phase,
           nowLine: nowLine,
+          issueProgress: issueProgress,
+          linesChanged: linesChanged,
           spend: 5.60,
           turns: 93,
           host: "Sprite",
-          updatedAt: Date(timeIntervalSince1970: 1_234_567_890)
+          agentSeconds: agentSeconds,
+          pullRequest: pullRequest,
+          updatedAt: previewNow.addingTimeInterval(-5 * 60)
         ),
         repoName: "ledger-api",
         labels: labels

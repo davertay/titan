@@ -1,3 +1,4 @@
+import Dependencies
 import Foundation
 import Observation
 import SwiftUI
@@ -7,6 +8,10 @@ import WorkflowDatabase
 @Observable
 public final class WorkflowCardModel: Identifiable {
   public var row: WorkflowRow
+
+  @ObservationIgnored
+  @Dependency(\.date.now)
+  private var now
 
   public init(row: WorkflowRow) {
     self.row = row
@@ -21,6 +26,8 @@ public final class WorkflowCardModel: Identifiable {
   var kind: Workflow.Kind? { row.workflow.kind }
   var labels: [String] { row.labels.sorted(using: .localizedStandard) }
   var repoName: String { row.repoName }
+  /// Relative to the current date, so read it again to refresh it.
+  var metrics: WorkflowMetrics { WorkflowMetrics(workflow: row.workflow, now: now) }
 
   /// How much of the status color is mixed into the card's background.
   var tint: Double {
@@ -34,6 +41,8 @@ public final class WorkflowCardModel: Identifiable {
   var hasDashedBorder: Bool { row.workflow.status == .parked }
 
   func cardTapped() {}
+
+  func pullRequestLinkTapped() {}
 }
 
 extension WorkflowCardModel: Equatable {

@@ -1,3 +1,4 @@
+import Dependencies
 import Design
 import SwiftUI
 
@@ -17,17 +18,24 @@ public struct WorkflowCardView: View {
     Button {
       model.cardTapped()
     } label: {
-      HStack(alignment: .top, spacing: 14) {
-        WorkflowIconView(emoji: model.emoji, phaseBar: model.phaseBar, color: model.statusColor)
-        WorkflowDetailsView(
-          title: model.title,
-          number: model.number,
-          nowLine: model.nowLine,
-          kind: model.kind,
-          labels: model.labels,
-          repoName: model.repoName,
-          color: model.statusColor
-        )
+      HStack(spacing: 14) {
+        HStack(alignment: .top, spacing: 14) {
+          WorkflowIconView(emoji: model.emoji, phaseBar: model.phaseBar, color: model.statusColor)
+          WorkflowDetailsView(
+            title: model.title,
+            number: model.number,
+            nowLine: model.nowLine,
+            kind: model.kind,
+            labels: model.labels,
+            repoName: model.repoName,
+            color: model.statusColor
+          )
+        }
+        TimelineView(.everyMinute) { _ in
+          WorkflowMetricsView(metrics: model.metrics, color: model.statusColor) {
+            model.pullRequestLinkTapped()
+          }
+        }
       }
       .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 16))
       .background(model.statusColor.mixed(model.tint, over: Palette.panel), in: shape)
@@ -47,17 +55,19 @@ public struct WorkflowCardView: View {
 
 #if DEBUG
   #Preview("Running") {
+    let _ = prepareDependencies { $0.date.now = WorkflowRow.previewNow }
     WorkflowCardView(model: WorkflowCardModel(row: .preview()))
       .padding()
-      .frame(width: 560)
+      .frame(width: 880)
       .foregroundStyle(Palette.ink)
       .background(Palette.background)
   }
 
   #Preview("Parked, dark") {
+    let _ = prepareDependencies { $0.date.now = WorkflowRow.previewNow }
     WorkflowCardView(model: WorkflowCardModel(row: .preview(status: .parked)))
       .padding()
-      .frame(width: 560)
+      .frame(width: 880)
       .foregroundStyle(Palette.ink)
       .background(Palette.background)
       .preferredColorScheme(.dark)

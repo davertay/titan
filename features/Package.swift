@@ -66,12 +66,14 @@ let package = Package(
       dependencies: [
         "Design",
         .product(name: "WorkflowDatabase", package: "core"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
       ]
     ),
     .testTarget(
       name: "WorkflowCardTests",
       dependencies: [
         "WorkflowCard",
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "CustomDump", package: "swift-custom-dump"),
       ]
     ),
