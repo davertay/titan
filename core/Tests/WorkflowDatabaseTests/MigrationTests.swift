@@ -40,3 +40,39 @@ extension BaseSuite {
     }
   }
 }
+
+@Suite
+struct DatabaseFileTests {
+  @Test(
+    arguments: [
+      ([:], "Titan.db", 1),
+      (["TITAN_DEVELOPMENT_DATABASE": "0"], "Titan.db", 1),
+      (["TITAN_DEVELOPMENT_DATABASE": "1"], "Titan-dev.db", 0),
+    ]
+  )
+  func unknownMigrationOnlyErasesDevelopmentDatabase(
+    environment: [String: String],
+    expectedName: String,
+    remainingRepos: Int
+  ) throws {
+    let directory = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let name = databaseFileName(environment: environment)
+    #expect(name == expectedName)
+    let database = try DatabaseQueue(path: directory.appending(component: name).path(percentEncoded: false))
+    try migrate(database)
+    try database.write { db in
+      try Repo.insert { Repo(id: UUID(-1), name: "ledger") }.execute(db)
+    }
+    try migrate(database)
+    #expect(try database.read { try Repo.fetchCount($0) } == 1)
+
+    var futureMigrator = DatabaseMigrator()
+    futureMigrator.registerMigration("Newer version") { _ in }
+    try futureMigrator.migrate(database)
+    try migrate(database)
+    #expect(try database.read { try Repo.fetchCount($0) } == remainingRepos)
+  }
+}

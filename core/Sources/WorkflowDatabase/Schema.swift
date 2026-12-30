@@ -20,18 +20,31 @@ extension DependencyValues {
   #endif
 }
 
-// SQLiteData's default path is shared by every unsandboxed app that uses the library, and a debug
-// launch erases any database whose migrations it doesn't recognize.
+#if DEBUG
+  private let developmentDatabaseName = "Titan-dev.db"
+#endif
+
+func databaseFileName(environment: [String: String]) -> String {
+  #if DEBUG
+    if environment["TITAN_DEVELOPMENT_DATABASE"] == "1" {
+      return developmentDatabaseName
+    }
+  #endif
+  return "Titan.db"
+}
+
+// SQLiteData's default path is shared by every unsandboxed app that uses the library.
 private func liveDatabasePath() throws -> String {
   let directory = URL.applicationSupportDirectory.appending(component: "com.handinclaw.titan")
   try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-  return directory.appending(component: "Titan.db").path(percentEncoded: false)
+  let name = databaseFileName(environment: ProcessInfo.processInfo.environment)
+  return directory.appending(component: name).path(percentEncoded: false)
 }
 
 func migrate(_ database: any DatabaseWriter) throws {
   var migrator = DatabaseMigrator()
   #if DEBUG
-    migrator.eraseDatabaseOnSchemaChange = true
+    migrator.eraseDatabaseOnSchemaChange = URL(filePath: database.path).lastPathComponent == developmentDatabaseName
   #endif
 
   migrator.registerMigration(
