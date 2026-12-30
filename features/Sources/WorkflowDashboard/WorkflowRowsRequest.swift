@@ -2,7 +2,9 @@ import SQLiteData
 import WorkflowCard
 import WorkflowDatabase
 
-/// Every workflow, least recently updated first, with its labels in alphabetical order.
+/// Every workflow, least recently updated first.
+///
+/// Label order is only stable, so that unchanged rows compare equal.
 struct WorkflowRowsRequest: FetchKeyRequest {
   func fetch(_ db: Database) throws -> [WorkflowRow] {
     let labels = try Dictionary(

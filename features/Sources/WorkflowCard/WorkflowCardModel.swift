@@ -24,6 +24,7 @@ public final class WorkflowCardModel: Identifiable {
   var phaseBar: PhaseBar { PhaseBar(phase: row.workflow.phase, status: row.workflow.status) }
   var nowLine: NowLine { NowLine(text: row.workflow.nowLine, status: row.workflow.status) }
   var kind: Workflow.Kind? { row.workflow.kind }
+  /// In display order, unlike `row.labels`.
   var labels: [String] { row.labels.sorted(using: .localizedStandard) }
   var repoName: String { row.repoName }
   /// Relative to the current date, so read it again to refresh it.

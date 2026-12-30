@@ -61,7 +61,7 @@ extension BaseSuite {
     }
 
     @Test
-    func rowsHaveRepoNameAndSortedLabels() throws {
+    func rowsHaveRepoNameAndLabelsInStableOrder() throws {
       let labeled = Workflow.mock(1, .running, updated: 1)
       let unlabeled = Workflow.mock(2, .running, repoID: UUID(-2))
       try insert(labeled, unlabeled)
