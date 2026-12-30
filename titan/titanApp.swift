@@ -1,7 +1,6 @@
 import App
 import Dependencies
 import SwiftUI
-import WorkflowDatabase
 
 @main
 struct titanApp: App {
@@ -10,7 +9,7 @@ struct titanApp: App {
 
   init() {
     prepareDependencies {
-      try! $0.bootstrapDatabase()
+      try! $0.bootstrapDatabaseForLaunch()
     }
     _model = State(wrappedValue: AppModel())
   }

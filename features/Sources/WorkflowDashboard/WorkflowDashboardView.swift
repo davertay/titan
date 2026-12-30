@@ -1,0 +1,47 @@
+import Dependencies
+import Design
+import SwiftUI
+import WorkflowDatabase
+
+public struct WorkflowDashboardView: View {
+  let model: WorkflowDashboardModel
+
+  public init(model: WorkflowDashboardModel) {
+    self.model = model
+  }
+
+  public var body: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 28) {
+        ForEach(model.sections) { section in
+          WorkflowSectionView(section: section)
+        }
+      }
+      .frame(maxWidth: 1180)
+      .padding(.horizontal, 30)
+      .padding(.vertical, 20)
+      .frame(maxWidth: .infinity)
+    }
+    .foregroundStyle(Palette.ink)
+    .background(Palette.background)
+  }
+}
+
+#if DEBUG
+  #Preview("Sample data") {
+    let _ = prepareDependencies {
+      try! $0.bootstrapDatabase()
+      try! $0.seedDatabaseForPreviews()
+    }
+    WorkflowDashboardView(model: WorkflowDashboardModel())
+      .frame(width: 900, height: 900)
+  }
+
+  #Preview("Empty") {
+    let _ = prepareDependencies {
+      try! $0.bootstrapDatabase()
+    }
+    WorkflowDashboardView(model: WorkflowDashboardModel())
+      .frame(width: 900, height: 500)
+  }
+#endif

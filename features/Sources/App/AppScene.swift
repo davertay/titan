@@ -14,7 +14,7 @@ public struct AppScene: Scene {
   }
 
   public var body: some Scene {
-    WindowGroup {
+    Window("Workflows", id: "workflows") {
       #if DEBUG
         if let previewScreen {
           PreviewScreenView(screen: previewScreen)

@@ -10,6 +10,7 @@ let package = Package(
   ],
   dependencies: [
     .package(path: "../core"),
+    .package(url: "https://github.com/pointfreeco/sqlite-data.git", exact: "1.13.0"),
     .package(url: "https://github.com/pointfreeco/swift-dependencies.git", exact: "1.12.0"),
     .package(url: "https://github.com/pointfreeco/swift-custom-dump.git", exact: "1.5.0"),
   ],
@@ -20,6 +21,7 @@ let package = Package(
       dependencies: [
         "Design",
         "PreviewHarness",
+        "WorkflowDashboard",
         .product(name: "Core", package: "core"),
         .product(name: "WorkflowDatabase", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
@@ -46,12 +48,33 @@ let package = Package(
     ),
 
     .target(
-      name: "PreviewHarness"
+      name: "PreviewHarness",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies")
+      ]
     ),
     .testTarget(
       name: "PreviewHarnessTests",
       dependencies: [
         "PreviewHarness"
+      ]
+    ),
+
+    .target(
+      name: "WorkflowDashboard",
+      dependencies: [
+        "Design",
+        .product(name: "WorkflowDatabase", package: "core"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
+      ]
+    ),
+    .testTarget(
+      name: "WorkflowDashboardTests",
+      dependencies: [
+        "WorkflowDashboard",
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "CustomDump", package: "swift-custom-dump"),
       ]
     ),
   ],
