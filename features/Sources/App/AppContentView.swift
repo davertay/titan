@@ -1,4 +1,7 @@
+import Dependencies
 import SwiftUI
+import WorkflowDashboard
+import WorkflowDatabase
 
 public struct AppContentView: View {
   @Bindable
@@ -9,11 +12,19 @@ public struct AppContentView: View {
   }
 
   public var body: some View {
-    Text("Titan")
-      .frame(minWidth: 480, minHeight: 320)
+    WorkflowDashboardView(model: model.dashboard)
+      .frame(minHeight: 320)
   }
 }
 
-#Preview {
-  AppContentView(model: AppModel())
-}
+#if DEBUG
+  #Preview {
+    let model = try! withDependencies {
+      try $0.bootstrapDatabase()
+      try $0.seedDatabaseForPreviews()
+    } operation: {
+      AppModel()
+    }
+    AppContentView(model: model)
+  }
+#endif

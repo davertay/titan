@@ -32,7 +32,7 @@ logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 
 ## Key Patterns
 
-**Standalone modules**: One module per major feature in `features/`. Feature modules do not import each other — only App wires them together. `PreviewHarness` is not a feature: it holds the support code for `make screenshot`.
+**Standalone modules**: One module per major feature in `features/`. A parent feature may import a child feature it composes, one way only (`WorkflowDashboard` imports `WorkflowCard`). Sibling features never import each other, and `App` does the top-level wiring. `PreviewHarness` is not a feature: it holds the support code for `make screenshot`.
 
 **Dependency injection via [swift-dependencies](https://github.com/pointfreeco/swift-dependencies)**: Calendar, current date (`date.now`), and UUID generation are injected via `@Dependency`. Override these in tests using `withDependencies { ... }`.
 
@@ -44,11 +44,11 @@ Use `make screenshot` to check UI changes visually. It builds and launches the a
 
 ```bash
 make screenshot                             # Normal launch, saved to tmp/titan.png
-make screenshot SCREEN=app                  # Open one screen directly, saved to tmp/titan-app.png
-make screenshot SCREEN=app OUTPUT=/tmp/a.png
+make screenshot SCREEN=dashboard            # Open one screen directly, saved to tmp/titan-dashboard.png
+make screenshot SCREEN=dashboard OUTPUT=/tmp/a.png
 ```
 
-`SCREEN` is the id of a `PreviewScreen` listed in `features/Sources/App/PreviewScreens.swift`. To add one, append an entry there that builds the view with a model seeded with test data. An unknown id fails and prints the available ones.
+`SCREEN` is the id of a `PreviewScreen` listed in `features/Sources/App/PreviewScreens.swift`. To add one, append an entry there that builds the view and its model. Preview screens always run on an empty in-memory database, never the real file; pass `seed` to fill it with test data. An unknown id fails and prints the available ones.
 
 Preview screens and their test data are debug only: wrap them in `#if DEBUG`.
 
