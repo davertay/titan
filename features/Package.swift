@@ -21,6 +21,7 @@ let package = Package(
         "Design",
         "PreviewHarness",
         .product(name: "Core", package: "core"),
+        .product(name: "WorkflowDatabase", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
       ]
     ),
