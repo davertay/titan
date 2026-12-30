@@ -34,10 +34,11 @@ struct WorkflowDashboardToolbar: ToolbarContent {
 
 #if DEBUG
   #Preview {
-    let _ = prepareDependencies {
-      try! $0.bootstrapDatabase()
+    let model = try! withDependencies {
+      try $0.bootstrapDatabase()
+    } operation: {
+      WorkflowDashboardModel()
     }
-    let model = WorkflowDashboardModel()
     Color.clear
       .frame(width: 900, height: 100)
       .toolbar { WorkflowDashboardToolbar(model: model) }

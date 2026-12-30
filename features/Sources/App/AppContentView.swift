@@ -19,10 +19,12 @@ public struct AppContentView: View {
 
 #if DEBUG
   #Preview {
-    let _ = prepareDependencies {
-      try! $0.bootstrapDatabase()
-      try! $0.seedDatabaseForPreviews()
+    let model = try! withDependencies {
+      try $0.bootstrapDatabase()
+      try $0.seedDatabaseForPreviews()
+    } operation: {
+      AppModel()
     }
-    AppContentView(model: AppModel())
+    AppContentView(model: model)
   }
 #endif

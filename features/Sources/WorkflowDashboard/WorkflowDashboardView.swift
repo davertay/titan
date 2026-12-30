@@ -36,19 +36,23 @@ public struct WorkflowDashboardView: View {
 
 #if DEBUG
   #Preview("Sample data") {
-    let _ = prepareDependencies {
-      try! $0.bootstrapDatabase()
-      try! $0.seedDatabaseForPreviews()
+    let model = try! withDependencies {
+      try $0.bootstrapDatabase()
+      try $0.seedDatabaseForPreviews()
+    } operation: {
+      WorkflowDashboardModel()
     }
-    WorkflowDashboardView(model: WorkflowDashboardModel())
+    WorkflowDashboardView(model: model)
       .frame(width: 1000, height: 900)
   }
 
   #Preview("Empty") {
-    let _ = prepareDependencies {
-      try! $0.bootstrapDatabase()
+    let model = try! withDependencies {
+      try $0.bootstrapDatabase()
+    } operation: {
+      WorkflowDashboardModel()
     }
-    WorkflowDashboardView(model: WorkflowDashboardModel())
+    WorkflowDashboardView(model: model)
       .frame(width: 1000, height: 500)
   }
 #endif
