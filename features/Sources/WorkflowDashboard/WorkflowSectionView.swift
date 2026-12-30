@@ -4,10 +4,16 @@ import WorkflowCard
 
 struct WorkflowSectionView: View {
   let section: WorkflowSection
+  let onChevronTapped: () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      WorkflowSectionHeaderView(title: section.title, count: section.cards.count, color: section.status.color)
+      WorkflowSectionHeaderView(
+        title: section.title,
+        count: section.cards.count,
+        color: section.status.color,
+        onChevronTapped: onChevronTapped
+      )
       if section.cards.isEmpty {
         Text("Nothing here.")
           .font(.system(size: 14))
@@ -27,8 +33,8 @@ struct WorkflowSectionView: View {
 #if DEBUG
   #Preview {
     VStack(spacing: 28) {
-      WorkflowSectionView(section: WorkflowSection(status: .running, cards: [WorkflowCardModel(row: .preview())]))
-      WorkflowSectionView(section: WorkflowSection(status: .parked, cards: []))
+      WorkflowSectionView(section: WorkflowSection(status: .running, cards: [WorkflowCardModel(row: .preview())])) {}
+      WorkflowSectionView(section: WorkflowSection(status: .parked, cards: [])) {}
     }
     .padding()
     .frame(width: 600)

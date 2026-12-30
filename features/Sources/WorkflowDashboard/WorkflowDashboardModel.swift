@@ -9,6 +9,8 @@ import WorkflowDatabase
 @Observable
 public final class WorkflowDashboardModel {
   private(set) var sections: [WorkflowSection] = []
+  var searchText = ""
+  var grouping = WorkflowGrouping.flat
 
   @ObservationIgnored
   @Fetch(WorkflowRowsRequest())
@@ -27,6 +29,12 @@ public final class WorkflowDashboardModel {
         MainActor.assumeIsolated { self?.update(with: rows) }
       }
   }
+
+  func filterButtonTapped() {}
+
+  func newWorkflowButtonTapped() {}
+
+  func sectionChevronTapped(_ status: Workflow.Status.Name) {}
 
   private func update(with rows: [WorkflowRow]) {
     let updatedCards = rows.map { row in

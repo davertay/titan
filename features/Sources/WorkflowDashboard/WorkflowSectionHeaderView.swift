@@ -5,9 +5,15 @@ struct WorkflowSectionHeaderView: View {
   let title: String
   let count: Int
   let color: Color
+  let onChevronTapped: () -> Void
 
   var body: some View {
     HStack(spacing: 10) {
+      Button("Collapse", systemImage: "chevron.down", action: onChevronTapped)
+        .labelStyle(.iconOnly)
+        .buttonStyle(.plain)
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(Palette.mute)
       Circle()
         .fill(color)
         .frame(width: 10, height: 10)
@@ -31,7 +37,7 @@ struct WorkflowSectionHeaderView: View {
 }
 
 #Preview {
-  WorkflowSectionHeaderView(title: "Needs You", count: 5, color: Palette.needsYou)
+  WorkflowSectionHeaderView(title: "Needs You", count: 5, color: Palette.needsYou) {}
     .padding()
     .frame(width: 600)
 }

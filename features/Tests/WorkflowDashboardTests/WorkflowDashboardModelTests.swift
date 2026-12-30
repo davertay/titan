@@ -129,6 +129,26 @@ extension BaseSuite {
       #expect(removed == nil)
     }
 
+    @Test
+    func searchTextLeavesSectionsUnchanged() throws {
+      try insert(.mock(1, .running), .mock(2, .done), .mock(3, .needsYou(.question)))
+      let model = WorkflowDashboardModel()
+      #expect(model.searchText == "")
+      let sections = model.sections
+      model.searchText = "no match"
+      expectNoDifference(model.sections, sections)
+    }
+
+    @Test
+    func groupingLeavesSectionsUnchanged() throws {
+      try insert(.mock(1, .running), .mock(2, .running, repoID: UUID(-2)))
+      let model = WorkflowDashboardModel()
+      #expect(model.grouping == .flat)
+      let sections = model.sections
+      model.grouping = .byRepo
+      expectNoDifference(model.sections, sections)
+    }
+
     private func findCard(_ number: Int, in model: WorkflowDashboardModel) -> WorkflowCardModel? {
       model.sections.flatMap(\.cards).first { $0.row.workflow.number == number }
     }

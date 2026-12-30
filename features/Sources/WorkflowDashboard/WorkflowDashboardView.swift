@@ -4,7 +4,8 @@ import SwiftUI
 import WorkflowDatabase
 
 public struct WorkflowDashboardView: View {
-  let model: WorkflowDashboardModel
+  @Bindable
+  var model: WorkflowDashboardModel
 
   public init(model: WorkflowDashboardModel) {
     self.model = model
@@ -14,7 +15,9 @@ public struct WorkflowDashboardView: View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 28) {
         ForEach(model.sections) { section in
-          WorkflowSectionView(section: section)
+          WorkflowSectionView(section: section) {
+            model.sectionChevronTapped(section.status)
+          }
         }
       }
       .frame(maxWidth: 1180)
@@ -24,6 +27,8 @@ public struct WorkflowDashboardView: View {
     }
     .foregroundStyle(Palette.ink)
     .background(Palette.background)
+    .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search title, #number, repo")
+    .toolbar { WorkflowDashboardToolbar(model: model) }
   }
 }
 
