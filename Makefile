@@ -7,7 +7,7 @@ help:
 	@echo "make test-features - test the features package"
 	@echo "make test-scripts - test the host protocol generator"
 	@echo "make test-host - type check and test the host project"
-	@echo "make lint - check formatting and comments"
+	@echo "make lint - check formatting, comments and the host protocol"
 	@echo "make format - fix formatting in place"
 	@echo "make protocol - regenerate the host protocol types from the schema"
 	@echo "make screenshot [SCREEN=id] [OUTPUT=path] - launch the app and save a PNG of its window"
@@ -37,6 +37,7 @@ test-host:
 lint:
 	./scripts/lint.sh lint
 	./scripts/lint-comments.py
+	./scripts/generate-host-protocol.py --check
 
 format:
 	./scripts/lint.sh format

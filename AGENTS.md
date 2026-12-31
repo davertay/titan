@@ -8,7 +8,7 @@ Use the Makefile in the root folder.
 make build        # Build the entire project
 make test         # Run all tests
 make test-host    # Type check and test the host project
-make lint         # Check formatting and comments
+make lint         # Check formatting, comments and the host protocol
 make format       # Fix formatting
 make protocol     # Regenerate the host protocol types from the schema
 make screenshot   # Launch the app and save a PNG of its window
@@ -51,6 +51,8 @@ The daemon and the TypeScript Harness Host exchange the messages defined in `pro
 After changing the schema, run `make protocol` and commit the result. It runs `scripts/generate-host-protocol.py`, which writes `core/Sources/HostProtocol/Generated/HostProtocol.swift` and `host/src/generated/host-protocol.ts`. Never edit those files by hand. The rest of the `HostProtocol` library in `core/` is handwritten, and so are the decoding helpers in `host/src/json-coding.ts` that the generated TypeScript imports.
 
 Give every new message, command and event type an example in `protocol/examples/known/`. The Swift and TypeScript tests pick up new files automatically.
+
+`make lint` fails if a generated file is out of date or a type has no known example. The check changes no files.
 
 ## Screenshots
 

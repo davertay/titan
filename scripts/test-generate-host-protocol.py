@@ -2,7 +2,9 @@
 """Tests for generate-host-protocol.py. Run them with `make test-scripts`."""
 
 import importlib.util
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -161,6 +163,74 @@ class UnsupportedShapes(unittest.TestCase):
         text = {"type": "string"}
         self.assert_rejected({"oneOf": [variant("string", text=text)]}, "hide")
         self.assert_rejected({"oneOf": [variant("example", text=text)]}, "hide")
+
+
+class Check(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def example_problems(self, definitions, **examples):
+        for direction, values in examples.items():
+            subfolder = self.folder / direction.replace("_", "-")
+            subfolder.mkdir()
+            for index, value in enumerate(values):
+                text = value if isinstance(value, str) else json.dumps(value)
+                (subfolder / f"{index}.json").write_text(text, encoding="utf-8")
+        protocol = generator.Reader({"$defs": definitions}).read()
+        return [message for _, message in generator.example_problems(protocol, self.folder)]
+
+    def test_output_problems(self):
+        current, stale, missing = (self.folder / name for name in ("current", "stale", "missing"))
+        current.write_bytes(b"new\n")
+        stale.write_bytes(b"new\r\n")
+        problems = generator.output_problems({path: "new\n" for path in (current, stale, missing)})
+        self.assertEqual([path for path, _ in problems], [stale, missing])
+        self.assertFalse(missing.exists())
+
+    def test_every_type_without_an_example_is_named(self):
+        definitions = {
+            "DaemonMessage": {"oneOf": [variant("command", command={"$ref": "#/$defs/Command"}), variant("ping")]},
+            "HostMessage": {"oneOf": [variant("event", event={"$ref": "#/$defs/Event"})]},
+            "Command": {"oneOf": [variant("start"), variant("error")]},
+            "Event": {"oneOf": [variant("started"), variant("error")]},
+        }
+        problems = self.example_problems(
+            definitions,
+            daemon_to_host=[{"type": "command", "command": {"type": "start"}}],
+            host_to_daemon=["{", {"type": "event", "event": {"type": "error"}}],
+        )
+        self.assertEqual(len(problems), 4)
+        self.assertIn("not valid JSON", problems[0])
+        self.assertIn("DaemonMessage type 'ping'", problems[1])
+        self.assertIn("Command type 'error'", problems[2])
+        self.assertIn("Event type 'started'", problems[3])
+
+    def test_types_are_found_inside_every_shape(self):
+        leaf = {"$ref": "#/$defs/Leaf"}
+        definitions = {
+            "DaemonMessage": {
+                "oneOf": [
+                    variant(
+                        "command",
+                        array={"type": "array", "items": leaf},
+                        map={"type": "object", "additionalProperties": leaf},
+                        object={"$ref": "#/$defs/Object"},
+                    )
+                ]
+            },
+            "HostMessage": {"$ref": "#/$defs/DaemonMessage"},
+            "Object": record(leaf),
+            "Leaf": {"oneOf": [variant("a"), variant("b"), variant("c")]},
+        }
+        message = {
+            "type": "command",
+            "array": [{"type": "a"}],
+            "map": {"key": {"type": "b"}},
+            "object": {"value": {"type": "c"}},
+        }
+        self.assertEqual(self.example_problems(definitions, host_to_daemon=[message]), [])
 
 
 if __name__ == "__main__":

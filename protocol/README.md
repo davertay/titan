@@ -18,6 +18,8 @@ It writes both languages from the one schema:
 - `core/Sources/HostProtocol/Generated/HostProtocol.swift`
 - `host/src/generated/host-protocol.ts`
 
+`make lint` runs the generator with `--check`, which changes no files. It fails if either file is out of date, or if a message, command or event type has no example in `examples/known/`. CI runs it too.
+
 The generator needs only `python3`. It supports the schema shapes it needs and stops with an error, naming the definition, on anything else.
 
 ## Messages
@@ -76,4 +78,4 @@ Each file holds one JSON message. The folder says what the tests expect:
 | `unknown/` | Decodes with something `unknown`, and encodes to equal JSON |
 | `invalid/` | Fails to decode |
 
-The subfolder, `daemon-to-host` or `host-to-daemon`, says which union to decode. The tests pick up new files automatically. Give every message, command and event type an example in `known/`.
+The subfolder, `daemon-to-host` or `host-to-daemon`, says which union to decode. The tests pick up new files automatically. Give every message, command and event type an example in `known/`; `make lint` checks this.

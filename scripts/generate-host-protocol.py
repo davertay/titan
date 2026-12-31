@@ -2,8 +2,12 @@
 """Generate the host protocol types from protocol/host-protocol.schema.json.
 
 Run it with `make protocol`. The output is checked in. An unsupported schema shape is an error.
+
+With --check it writes nothing, and fails if the checked-in output is out of date or a message type
+has no known example. `make lint` runs this.
 """
 
+import argparse
 import json
 import re
 import sys
@@ -15,6 +19,10 @@ ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = ROOT / "protocol" / "host-protocol.schema.json"
 SWIFT_OUTPUT = ROOT / "core" / "Sources" / "HostProtocol" / "Generated" / "HostProtocol.swift"
 TYPESCRIPT_OUTPUT = ROOT / "host" / "src" / "generated" / "host-protocol.ts"
+KNOWN_EXAMPLES = ROOT / "protocol" / "examples" / "known"
+
+# The union that each subfolder of examples decodes as.
+EXAMPLE_UNIONS = {"daemon-to-host": "DaemonMessage", "host-to-daemon": "HostMessage"}
 
 HEADER = [
     "// GENERATED FILE - DO NOT EDIT.",
@@ -693,7 +701,75 @@ class TypeScriptWriter:
         return ["return {"] + indented([f"{entry}," for entry in entries]) + ["};"]
 
 
+# MARK: - Check
+
+
+def output_problems(outputs):
+    problems = []
+    for path, text in outputs.items():
+        if not path.is_file():
+            problems.append((path, "missing. Run `make protocol` and commit the result"))
+        elif path.read_bytes() != text.encode("utf-8"):
+            problems.append((path, "out of date. Run `make protocol` and commit the result"))
+    return problems
+
+
+def used_variants(definitions, field_type, value):
+    """The (union name, tag) of every known tagged union variant in the JSON `value`, at any level."""
+    used, children = set(), []
+    definition = definitions[field_type.name] if isinstance(field_type, Reference) else None
+    if isinstance(definition, AliasDefinition):
+        children = [(definition.type, value)]
+    elif isinstance(field_type, ArrayOf) and isinstance(value, list):
+        children = [(field_type.element, item) for item in value]
+    elif isinstance(value, dict):
+        fields = []
+        if isinstance(field_type, MapOf):
+            children = [(field_type.value, item) for item in value.values()]
+        elif isinstance(definition, ObjectDefinition):
+            fields = definition.fields
+        elif isinstance(definition, UnionDefinition):
+            for variant in definition.variants:
+                if variant.tag == value.get(TAG):
+                    used.add((definition.name, variant.tag))
+                    fields = variant.fields
+        children += [(field.type, value[field.name]) for field in fields if field.name in value]
+    for child_type, child in children:
+        used |= used_variants(definitions, child_type, child)
+    return used
+
+
+def example_problems(protocol, folder):
+    definitions = {definition.name: definition for definition in protocol.definitions}
+    problems, used = [], set()
+    for direction, union in EXAMPLE_UNIONS.items():
+        if union not in definitions:
+            problems.append((SCHEMA, f"{union} is missing, but the examples in {direction} decode as it"))
+            continue
+        for path in sorted((folder / direction).glob("*.json")):
+            try:
+                example = json.loads(path.read_text(encoding="utf-8"))
+            except ValueError as error:
+                problems.append((path, f"not valid JSON: {error}"))
+                continue
+            used |= used_variants(definitions, Reference(union), example)
+    for definition in protocol.definitions:
+        if isinstance(definition, UnionDefinition):
+            for variant in definition.variants:
+                if (definition.name, variant.tag) not in used:
+                    problems.append((folder, f"no example of the {definition.name} type {variant.tag!r}. Add one"))
+    return problems
+
+
+def report(path, message):
+    print(f"{path.relative_to(ROOT)}: error: {message}", file=sys.stderr)
+
+
 def main():
+    parser = argparse.ArgumentParser(description="Generate the host protocol types.")
+    parser.add_argument("--check", action="store_true", help="write nothing, and fail if anything is out of date")
+    arguments = parser.parse_args()
+
     try:
         protocol = Reader(json.loads(SCHEMA.read_text(encoding="utf-8"))).read()
         outputs = {
@@ -701,8 +777,14 @@ def main():
             TYPESCRIPT_OUTPUT: TypeScriptWriter(protocol).write(),
         }
     except SchemaError as error:
-        print(f"{SCHEMA.relative_to(ROOT)}: error: {error}", file=sys.stderr)
+        report(SCHEMA, error)
         return 1
+
+    if arguments.check:
+        problems = output_problems(outputs) + example_problems(protocol, KNOWN_EXAMPLES)
+        for path, message in problems:
+            report(path, message)
+        return 1 if problems else 0
 
     for path, text in outputs.items():
         path.parent.mkdir(parents=True, exist_ok=True)
