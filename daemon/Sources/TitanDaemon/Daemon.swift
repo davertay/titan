@@ -9,14 +9,26 @@ public struct Daemon: Service {
   private let services: [any Service]
   private let logger: Logger
 
-  /// - Parameter onRunning: Called with the port once clients can connect.
+  /// - Parameter onRunning: Called with the port once clients and hosts can connect.
   public init(settings: ConnectionSettings, logger: Logger, onRunning: @escaping @Sendable (Int) async -> Void = { _ in }) {
+    self.init(settings: settings, hostTokens: InMemoryHostTokenStore(), logger: logger, onRunning: onRunning)
+  }
+
+  init(
+    settings: ConnectionSettings,
+    hostTokens: any HostTokenStoring,
+    logger: Logger,
+    onRunning: @escaping @Sendable (Int) async -> Void
+  ) {
+    let connections = ConnectionCounter()
     self.logger = logger
     self.services = [
-      ClientServer(
+      ConnectionServer(
         port: settings.port,
-        authorizer: SharedTokenAuthorizer(token: settings.token),
-        handler: ClientRequestHandler(status: ProcessStatusReporter(version: Self.version)),
+        clientAuthorizer: SharedTokenAuthorizer(token: settings.token),
+        hostTokens: hostTokens,
+        connections: connections,
+        clientHandler: ClientRequestHandler(status: ProcessStatusReporter(version: Self.version, connections: connections)),
         logger: logger,
         onRunning: onRunning
       )

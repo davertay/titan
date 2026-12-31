@@ -15,7 +15,7 @@ import Testing
 )
 struct ExecutableTests {
   @Test
-  func statusPrintsVersionPIDAndUptime() async throws {
+  func statusPrintsEveryField() async throws {
     let port = try await freePort()
     let titand = try await startTitand(port: port)
     let titanctl = try Executable("titanctl", ["status"], environment: environment(port: port))
@@ -24,6 +24,8 @@ struct ExecutableTests {
     #expect(output.contains("Version   0.1.0\n"))
     #expect(output.contains("PID       \(titand.pid)\n"))
     #expect(output.contains(/Uptime    \d+s\n/))
+    #expect(output.contains("Clients   1\n"))
+    #expect(output.contains("Hosts     0\n"))
 
     titand.signal(SIGTERM)
     #expect(await titand.exitStatus() == 0)
@@ -40,6 +42,17 @@ struct ExecutableTests {
     titand.signal(signal)
     #expect(await titand.exitStatus() == 0)
     await #expect(throws: DaemonClientError.self) { try await client.status() }
+  }
+
+  @Test
+  func newlyStartedTitandRefusesHosts() async throws {
+    let port = try await freePort()
+    let titand = try await startTitand(port: port)
+    for token in [testToken.rawValue, testHostToken.rawValue] {
+      #expect(await upgradeStatus(path: "/host", port: port, authorization: "Bearer \(token)") == 401)
+    }
+    titand.signal(SIGTERM)
+    #expect(await titand.exitStatus() == 0)
   }
 
   @Test
@@ -66,7 +79,8 @@ struct ExecutableTests {
     (93_784, "1d 2h 3m 4s"),
   ])
   func formatsUptime(seconds: Int, text: String) {
-    #expect(StatusText(DaemonStatus(version: "0.1.0", pid: 1, uptime: seconds)).description.hasSuffix("Uptime    \(text)"))
+    let status = DaemonStatus(version: "0.1.0", pid: 1, uptime: seconds, clients: 1, hosts: 0)
+    #expect(StatusText(status).description.contains("Uptime    \(text)\n"))
   }
 
   private func environment(port: Int) -> [String: String] {

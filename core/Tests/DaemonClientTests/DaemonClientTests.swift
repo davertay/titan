@@ -81,7 +81,7 @@ struct DaemonClientTests {
   }
 
   private func status(uptime: Int) -> DaemonStatus {
-    DaemonStatus(version: "0.1.0", pid: 1, uptime: uptime)
+    DaemonStatus(version: "0.1.0", pid: 1, uptime: uptime, clients: 1, hosts: 0)
   }
 }
 

@@ -17,7 +17,7 @@ struct Titanctl: AsyncParsableCommand {
 }
 
 struct Status: AsyncParsableCommand {
-  static let configuration = CommandConfiguration(abstract: "Print the daemon's version, PID and uptime.")
+  static let configuration = CommandConfiguration(abstract: "Print the daemon's version, PID, uptime and connection counts.")
 
   func run() async throws {
     let client = try await DaemonClient.connect()

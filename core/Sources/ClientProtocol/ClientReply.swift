@@ -107,10 +107,16 @@ public struct DaemonStatus: Codable, Hashable, Sendable {
   public var pid: Int
   /// Whole seconds since the daemon started.
   public var uptime: Int
+  /// Open client connections, including the one that asked.
+  public var clients: Int
+  /// Open host connections.
+  public var hosts: Int
 
-  public init(version: String, pid: Int, uptime: Int) {
+  public init(version: String, pid: Int, uptime: Int, clients: Int, hosts: Int) {
     self.version = version
     self.pid = pid
     self.uptime = uptime
+    self.clients = clients
+    self.hosts = hosts
   }
 }

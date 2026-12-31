@@ -18,8 +18,8 @@ struct MessageTests {
 
   @Test(arguments: [
     (
-      #"{"id":"q1","result":{"pid":4312,"type":"status","uptime":192,"version":"0.1.0"},"type":"reply"}"#,
-      ClientReply.reply(.init(id: "q1", result: .status(.init(version: "0.1.0", pid: 4312, uptime: 192))))
+      #"{"id":"q1","result":{"clients":2,"hosts":1,"pid":4312,"type":"status","uptime":192,"version":"0.1.0"},"type":"reply"}"#,
+      ClientReply.reply(.init(id: "q1", result: .status(.init(version: "0.1.0", pid: 4312, uptime: 192, clients: 2, hosts: 1))))
     ),
     (#"{"id":"q1","result":{"type":"later"},"type":"reply"}"#, .reply(.init(id: "q1", result: .unknown(type: "later")))),
     (#"{"code":"unsupported","id":"q1","message":"No","type":"error"}"#, .error(.init(id: "q1", code: .unsupported, message: "No"))),

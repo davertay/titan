@@ -14,6 +14,8 @@ struct StatusText: CustomStringConvertible {
         Version   \(status.version)
         PID       \(status.pid)
         Uptime    \(uptime)
+        Clients   \(status.clients)
+        Hosts     \(status.hosts)
       """
   }
 }

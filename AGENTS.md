@@ -45,7 +45,7 @@ depend on. All logic lives in the packages (Swift 6 language mode, targeting mac
 
 ## Daemon
 
-`titand` runs in the foreground and serves a WebSocket for clients on `127.0.0.1`. `titanctl status` prints its version, PID and uptime.
+`titand` runs in the foreground and serves WebSockets on `127.0.0.1`: `/client` for clients and `/host` for hosts. `titanctl status` prints its version, PID, uptime and how many of each are connected.
 
 ```bash
 cd daemon
@@ -60,6 +60,8 @@ swift run titanctl status      # In another terminal
 - `titand` and `titanctl` (`daemon/`): thin executables.
 
 `core/` must not gain external dependencies for the daemon's sake: the app should never resolve Hummingbird or SwiftNIO. Never log or print a token.
+
+Client and host tokens are separate, and neither works on the other's path. A host runs an agent with shell tools, so never put the client token in its environment.
 
 ## Key Patterns
 

@@ -2,15 +2,17 @@ import ClientProtocol
 import Dependencies
 import Foundation
 
-/// Reports on this process. Uptime counts from when the reporter was created.
+/// Reports on this process and its connections. Uptime counts from when the reporter was created.
 struct ProcessStatusReporter: StatusReporting {
   private let version: String
+  private let connections: any ConnectionCounting
   private let uptime: @Sendable () -> Duration
 
-  init(version: String) {
+  init(version: String, connections: any ConnectionCounting) {
     @Dependency(\.continuousClock)
     var clock
     self.version = version
+    self.connections = connections
     self.uptime = Self.stopwatch(clock)
   }
 
@@ -18,7 +20,9 @@ struct ProcessStatusReporter: StatusReporting {
     DaemonStatus(
       version: version,
       pid: Int(ProcessInfo.processInfo.processIdentifier),
-      uptime: Int(uptime().components.seconds)
+      uptime: Int(uptime().components.seconds),
+      clients: connections.count(of: .client),
+      hosts: connections.count(of: .host)
     )
   }
 

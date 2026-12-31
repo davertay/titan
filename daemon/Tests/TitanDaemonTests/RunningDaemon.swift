@@ -2,15 +2,22 @@ import ClientProtocol
 import Foundation
 import Logging
 import ServiceLifecycle
-import TitanDaemon
+import Testing
+
+@testable import TitanDaemon
 
 let testToken = ClientToken(rawValue: "correct-token")!
+let testHostToken = HostToken(rawValue: "host-token")!
 
 /// Runs a daemon on a free port for the length of `body`, then shuts it down and waits for it to stop.
-func withDaemon<Result: Sendable>(_ body: (Int) async throws -> Result) async throws -> Result {
+func withDaemon<Result: Sendable>(
+  hostTokens: any HostTokenStoring = InMemoryHostTokenStore(),
+  _ body: (Int) async throws -> Result
+) async throws -> Result {
   let (ports, continuation) = AsyncStream<Int>.makeStream()
   let logger = Logger(label: "test") { _ in SwiftLogNoOpLogHandler() }
-  let daemon = Daemon(settings: ConnectionSettings(port: 0, token: testToken), logger: logger) { continuation.yield($0) }
+  let settings = ConnectionSettings(port: 0, token: testToken)
+  let daemon = Daemon(settings: settings, hostTokens: hostTokens, logger: logger) { continuation.yield($0) }
   let group = ServiceGroup(services: [daemon], logger: logger)
   let running = Task {
     defer { continuation.finish() }
@@ -33,10 +40,45 @@ func withDaemon<Result: Sendable>(_ body: (Int) async throws -> Result) async th
   }
 }
 
-func clientRequest(port: Int, authorization: String?) -> URLRequest {
-  var request = URLRequest(url: URL(string: "ws://127.0.0.1:\(port)/client")!)
+func request(path: String, port: Int, authorization: String?) -> URLRequest {
+  var request = URLRequest(url: URL(string: "ws://127.0.0.1:\(port)\(path)")!)
   request.setValue(authorization, forHTTPHeaderField: "Authorization")
   return request
+}
+
+/// The HTTP status the daemon answers a WebSocket upgrade with. Closes the connection if it opened.
+func upgradeStatus(path: String, port: Int, authorization: String?) async -> Int? {
+  let task = URLSession.shared.webSocketTask(with: request(path: path, port: port, authorization: authorization))
+  task.resume()
+  defer { task.cancel(with: .normalClosure, reason: nil) }
+  _ = try? await task.sendPing()
+  return (task.response as? HTTPURLResponse)?.statusCode
+}
+
+extension URLSessionWebSocketTask {
+  /// Waits for the pong, which shows that the connection is open and being served.
+  func sendPing() async throws {
+    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+      sendPing { error in
+        if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+      }
+    }
+  }
+}
+
+/// Opens a WebSocket on a bare TCP connection, which never answers what the daemon sends. The caller closes it.
+func silentWebSocket(path: String, port: Int, token: String) throws -> Int32 {
+  let descriptor = try #require(tcpConnection(to: "127.0.0.1", port: port))
+  let request = [
+    "GET \(path) HTTP/1.1", "Host: 127.0.0.1", "Connection: Upgrade", "Upgrade: websocket",
+    "Sec-WebSocket-Version: 13", "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==", "Authorization: Bearer \(token)", "", "",
+  ]
+  .joined(separator: "\r\n")
+  #expect(send(descriptor, request, request.utf8.count, 0) == request.utf8.count)
+  var response = [UInt8](repeating: 0, count: 1024)
+  let count = recv(descriptor, &response, response.count, 0)
+  #expect(String(decoding: response.prefix(max(count, 0)), as: UTF8.self).hasPrefix("HTTP/1.1 101"))
+  return descriptor
 }
 
 /// Opens a TCP connection, or returns `nil` if it is refused or takes over a second. The caller closes it.
