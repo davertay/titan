@@ -1,3 +1,4 @@
+// Built into Bun, so not in package.json. The global WebSocket has no event giving a refused connection's HTTP status.
 import WebSocket from "ws";
 import { describeError } from "./describe-error.ts";
 import {
