@@ -2,18 +2,24 @@ import Dependencies
 import SwiftUI
 import WorkflowDashboard
 import WorkflowDatabase
+import WorkflowDesigner
 
 public struct AppContentView: View {
   @Bindable
   var model: AppModel
+
+  @Environment(\.openWindow)
+  private var openWindow
 
   public init(model: AppModel) {
     self.model = model
   }
 
   public var body: some View {
-    WorkflowDashboardView(model: model.dashboard)
-      .frame(minHeight: 320)
+    WorkflowDashboardView(model: model.dashboard) { workflowID in
+      openWindow(value: DesignerWindowData(workflowID: workflowID))
+    }
+    .frame(minHeight: 320)
   }
 }
 

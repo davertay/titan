@@ -20,7 +20,7 @@
       ScrollView {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 820), spacing: 8, alignment: .top)], spacing: 8) {
           ForEach(models) { model in
-            WorkflowCardView(model: model)
+            WorkflowCardView(model: model) {}
           }
         }
         .padding(20)

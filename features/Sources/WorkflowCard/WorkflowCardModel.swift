@@ -41,8 +41,6 @@ public final class WorkflowCardModel: Identifiable {
 
   var hasDashedBorder: Bool { row.workflow.status == .parked }
 
-  func cardTapped() {}
-
   func pullRequestLinkTapped() {}
 }
 

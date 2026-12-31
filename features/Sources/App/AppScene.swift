@@ -1,5 +1,6 @@
 import PreviewHarness
 import SwiftUI
+import WorkflowDesigner
 
 public struct AppScene: Scene {
   @Bindable
@@ -25,5 +26,7 @@ public struct AppScene: Scene {
         AppContentView(model: model)
       #endif
     }
+
+    WorkflowDesignerScene()
   }
 }

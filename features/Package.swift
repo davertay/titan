@@ -23,6 +23,7 @@ let package = Package(
         "PreviewHarness",
         "WorkflowCard",
         "WorkflowDashboard",
+        "WorkflowDesigner",
         .product(name: "Core", package: "core"),
         .product(name: "WorkflowDatabase", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
@@ -104,6 +105,26 @@ let package = Package(
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "CustomDump", package: "swift-custom-dump"),
+      ]
+    ),
+
+    .target(
+      name: "WorkflowDesigner",
+      dependencies: [
+        "Design",
+        .product(name: "WorkflowDatabase", package: "core"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
+      ]
+    ),
+    .testTarget(
+      name: "WorkflowDesignerTests",
+      dependencies: [
+        "WorkflowDesigner",
+        .product(name: "WorkflowDatabase", package: "core"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),
   ],
