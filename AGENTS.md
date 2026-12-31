@@ -5,6 +5,9 @@
 Use the Makefile in the root folder.
 
 ```bash
+make check        # Run the quick checks: lint, scripts and host
+make check-all    # Run every check, including the Swift tests and app build
+make check-tools  # Check that installed tools match the pinned versions
 make build        # Build the entire project
 make test         # Run all tests
 make test-scripts # Test the host protocol generator
@@ -15,9 +18,9 @@ make protocol     # Regenerate the host protocol types from the schema
 make screenshot   # Launch the app and save a PNG of its window
 ```
 
-Run `make format` before committing, and `make lint` to check.
+Run `make format` before committing, and `make check` before pushing.
 
-`make test`, `make test-host`, `make lint` and `make format` need Bun: `brew install bun`.
+`make check`, `make check-all`, `make test`, `make test-host`, `make lint` and `make format` need Bun: `brew install bun`. They fail if its version differs from `packageManager` in `host/package.json`. When upgrading, change `@types/bun` to match.
 
 To run a single test, use `swift test` with a filter from within the package folders:
 
