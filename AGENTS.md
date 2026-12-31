@@ -38,12 +38,6 @@ Client and host tokens are separate, and neither works on the other's path. A ho
 
 Tests must never use the real client token file: pass a `ClientTokenFile` in a temporary folder, or set `CFFIXED_USER_HOME` for a child process.
 
-## Diagnostics and logging
-
-Call `reportIssue` for programming errors and states the process can't continue from. Log everything else, including failures outside the process, such as a host that crashes.
-
-Neither may contain a token or prompt text. Never pass an error to `reportIssue`, because it includes the error's full description.
-
 ## Key Patterns
 
 **Standalone modules**: One module per major feature in `features/`. A parent feature may import a child feature it composes, one way only (`WorkflowDashboard` imports `WorkflowCard`). Sibling features never import each other, and `App` does the top-level wiring. `WindowData` is not a feature: it holds only the values that identify windows, so any feature can open another's window with `openWindow(value:)`. `PreviewHarness` is not a feature: it holds the support code for `make screenshot`.
@@ -53,6 +47,8 @@ Neither may contain a token or prompt text. Never pass an error to `reportIssue`
 **Testing framework**: Uses Swift Testing (`@Test`, `@Suite` macros), not XCTest
 
 **Host protocol**: The daemon and the TypeScript Harness Host exchange the messages defined in `protocol/host-protocol.schema.json`. Read `protocol/README.md` for the message rules before changing it.
+
+**Logging**: Call `reportIssue` for programming errors and unrecoverable states, log everything else.
 
 ## Screenshots
 
