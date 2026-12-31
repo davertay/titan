@@ -22,9 +22,9 @@ extension ClientTokenFile {
     let folder = url.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
 
-    let draft = folder.appending(path: ".\(url.lastPathComponent)-\(UUID().uuidString)", directoryHint: .notDirectory)
-      .path(percentEncoded: false)
-    let descriptor = open(draft, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+    let template = folder.appending(path: ".\(url.lastPathComponent)-XXXXXX", directoryHint: .notDirectory)
+    var draft = Array(template.path(percentEncoded: false).utf8CString)
+    let descriptor = mkstemp(&draft)
     guard descriptor >= 0 else { throw currentPOSIXError() }
     defer { unlink(draft) }
     let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
