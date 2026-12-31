@@ -12,6 +12,8 @@ struct NewWorkflowView: View {
   private var openWindow
   @Environment(\.dismiss)
   private var dismiss
+  @Environment(\.dismissWindow)
+  private var dismissWindow
 
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
@@ -120,7 +122,8 @@ struct NewWorkflowView: View {
         model.startButtonTapped {
           openWindow(value: $0)
         } dismiss: {
-          dismiss()
+          // Without this, the discard dialog silently keeps the window open.
+          withTransaction(\.dismissBehavior, .destructive) { dismissWindow() }
         }
       }
       .buttonStyle(.borderedProminent)
