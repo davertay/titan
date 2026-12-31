@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { EchoDriver } from "../src/echo-driver.ts";
-import { readLaunchSettings } from "../src/launch-settings.ts";
+import { FaultyDriver } from "../src/faulty-driver.ts";
+import { readLaunchSettings, usage } from "../src/launch-settings.ts";
 
 const settings = { daemon: "ws://127.0.0.1:8482/host", session: "s1", driver: "echo" };
 
@@ -30,6 +31,15 @@ test.each(["daemon", "session", "driver"] as const)("requires --%s", (name) => {
 
 test("requires the token", () => {
   expect(() => readLaunchSettings(args(settings), {})).toThrow("TITAN_HOST_TOKEN is required");
+});
+
+test("accepts the faulty driver but leaves it out of the usage text", () => {
+  const { driver } = readLaunchSettings(args({ ...settings, driver: "faulty" }), {
+    TITAN_HOST_TOKEN: "secret",
+  });
+
+  expect(driver).toBeInstanceOf(FaultyDriver);
+  expect(usage).toEndWith("--driver <echo>");
 });
 
 test("rejects an unknown driver", () => {

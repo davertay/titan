@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,8 +55,8 @@ async function listenSilently() {
   return { url: `ws://127.0.0.1:${port}/host`, connected: connected.promise };
 }
 
-async function launchAndStartSession() {
-  const host = launch();
+async function launchAndStartSession(driver = "echo") {
+  const host = launch({ args: ["--daemon", daemon.url, "--session", "s1", "--driver", driver] });
   await daemon.next();
   await daemon.run("c1", { type: "startSession" });
   return host;
@@ -147,6 +147,21 @@ test("stays usable after refusing commands", async () => {
   expect(await daemon.run("c3", { type: "startSession" })).toEqual([
     { type: "event", seq: 3, commandId: "c3", event: { type: "sessionStarted" } },
   ]);
+});
+
+test("writes a diagnostic to stderr with its source location, and completes the turn", async () => {
+  const source = readFileSync(join(import.meta.dir, "../src/faulty-driver.ts"), "utf8");
+  const line = source.split("\n").findIndex((text) => text.includes("reportIssue(")) + 1;
+  const host = await launchAndStartSession("faulty");
+
+  expect(await daemon.run("c2", { type: "sendPrompt", text: "private-content" })).toEqual([
+    { type: "event", seq: 2, commandId: "c2", event: { type: "turnEnd", reason: "completed" } },
+  ]);
+  daemon.close(1000);
+  expect(await host.exit()).toEqual({
+    code: 0,
+    stderr: `harness-host: error at src/faulty-driver.ts:${line}: the faulty driver got a prompt\n`,
+  });
 });
 
 describe("connecting", () => {

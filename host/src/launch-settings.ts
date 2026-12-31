@@ -1,10 +1,13 @@
 import { parseArgs } from "node:util";
 import type { Driver } from "./driver.ts";
 import { EchoDriver } from "./echo-driver.ts";
+import { FaultyDriver } from "./faulty-driver.ts";
 
 export type LaunchSettings = { daemon: string; sessionId: string; driver: Driver; token: string };
 
 const drivers = new Map<string, () => Driver>([["echo", () => new EchoDriver()]]);
+/** Left out of the usage text. */
+const testDrivers = new Map<string, () => Driver>([["faulty", () => new FaultyDriver()]]);
 
 export const usage = `Usage: TITAN_HOST_TOKEN=<token> harness-host --daemon <WebSocket URL> --session <id> --driver <${[...drivers.keys()].join("|")}>`;
 
@@ -27,7 +30,7 @@ export function readLaunchSettings(
   const daemon = checkURL(required("--daemon", values.daemon));
   const sessionId = required("--session", values.session);
   const driverName = required("--driver", values.driver);
-  const makeDriver = drivers.get(driverName);
+  const makeDriver = drivers.get(driverName) ?? testDrivers.get(driverName);
   if (!makeDriver) throw new Error(`unknown driver "${driverName}"`);
 
   return { daemon, sessionId, driver: makeDriver(), token: checkToken(required("TITAN_HOST_TOKEN", token)) };
