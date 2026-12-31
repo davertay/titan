@@ -38,6 +38,16 @@ Client and host tokens are separate, and neither works on the other's path. A ho
 
 Tests must never use the real client token file: pass a `ClientTokenFile` in a temporary folder, or set `CFFIXED_USER_HOME` for a child process.
 
+## Diagnostics and logging
+
+Call `reportIssue` for a diagnostic: a programming error, or a state the reporting process can't continue from. An unexpected one fails the test that causes it.
+
+Log everything else worth recording, including failures of something outside the process, such as a host that crashes, a refused registration or a missing host executable.
+
+Neither may contain a token or prompt text. Give `reportIssue` fixed text, and avoid the overload that takes an error, because it includes the error's full description.
+
+Add `IssueReporting` to a package only when it first uses it. `core/` must not depend on `swift-log`.
+
 ## Key Patterns
 
 **Standalone modules**: One module per major feature in `features/`. A parent feature may import a child feature it composes, one way only (`WorkflowDashboard` imports `WorkflowCard`). Sibling features never import each other, and `App` does the top-level wiring. `WindowData` is not a feature: it holds only the values that identify windows, so any feature can open another's window with `openWindow(value:)`. `PreviewHarness` is not a feature: it holds the support code for `make screenshot`.

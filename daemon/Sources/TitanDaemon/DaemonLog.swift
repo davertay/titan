@@ -1,7 +1,9 @@
+import IssueReporting
 import Logging
 
 public enum DaemonLog {
-  /// Sends logs to stderr and, on macOS, to the unified log. Call this only once, before anything reads `Logger.current`.
+  /// Sends logs and diagnostics to stderr and, on macOS, to the unified log.
+  /// Call this only once, before anything reads `Logger.current`.
   public static func bootstrap() {
     LoggingSystem.bootstrap { label in
       let stderr = StreamLogHandler.standardError(label: label)
@@ -11,5 +13,10 @@ public enum DaemonLog {
         return stderr
       #endif
     }
+    #if DEBUG
+      IssueReporters.current = [.default, LogIssueReporter()]
+    #else
+      IssueReporters.current = [LogIssueReporter()]
+    #endif
   }
 }

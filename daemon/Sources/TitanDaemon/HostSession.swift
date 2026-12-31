@@ -187,7 +187,7 @@ actor HostSession: AgentSession {
     startLimits = []
   }
 
-  private func issue(_ command: HostCommand) -> String {
+  func issue(_ command: HostCommand) -> String {
     commandCount += 1
     let commandID = "c\(commandCount)"
     commands?.yield(.command(.init(id: commandID, command: command)))

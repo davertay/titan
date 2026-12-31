@@ -1,6 +1,7 @@
 import Foundation
 import HostProtocol
 import HummingbirdWebSocket
+import IssueReporting
 import Logging
 import NIOWebSocket
 
@@ -36,7 +37,10 @@ struct HostConnection: Sendable {
   private func send(_ commands: AsyncStream<DaemonMessage>, to outbound: WebSocketOutboundWriter) async {
     // Sending fails only once the connection is ending, which also ends `receive`.
     for await command in commands {
-      guard let data = try? JSONEncoder().encode(command) else { continue }
+      guard let data = try? JSONEncoder().encode(command) else {
+        reportIssue("Couldn't encode a command for a host.")
+        continue
+      }
       try? await outbound.write(.text(String(decoding: data, as: UTF8.self)))
     }
     closeAfterTimeout()

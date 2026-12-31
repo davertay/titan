@@ -4,6 +4,7 @@ import Dependencies
 import DependenciesTestSupport
 import Foundation
 import HostProtocol
+import IssueReporting
 import Testing
 
 @testable import TitanDaemon
@@ -437,6 +438,41 @@ struct HostSessionTests {
       }
     }
     await session.waitUntilEnded()
+  }
+
+  @Test
+  func unencodableCommandIsLoggedWithoutItsText() async throws {
+    try await withIssueReporters([LogIssueReporter()]) {
+      try await withHosts { hosts in
+        let sessionID = try await sendUnencodableCommand(hosts)
+        let entry = try #require(hosts.log.text.split(separator: "\n").first { $0.contains("Couldn't encode a command") })
+        #expect(entry.hasPrefix("error "))
+        #expect(entry.contains("TitanDaemon/HostConnection.swift:"))
+        #expect(entry.contains(sessionID))
+        #expect(!hosts.log.text.contains(Self.unencodableText))
+      }
+    }
+  }
+
+  /// The known-issue block must surround the daemon, because the daemon's tasks inherit it when they start.
+  @Test
+  func knownIssueCatchesDiagnosticFromServerTasks() async throws {
+    try await withKnownIssue {
+      try await withHosts { hosts in _ = try await sendUnencodableCommand(hosts) }
+    } matching: { issue in
+      issue.comments.contains { $0.rawValue.contains("Couldn't encode a command for a host.") }
+    }
+  }
+
+  private static let unencodableText = "invisible ink"
+
+  /// Returns the session's ID once its host has received a later command.
+  private func sendUnencodableCommand(_ hosts: Hosts) async throws -> String {
+    let (session, host) = try await hosts.startSession()
+    _ = await (session as? HostSession)?.issue(.unknown(["text": .string(Self.unencodableText), "number": .double(.nan)]))
+    _ = try await session.send("hi")
+    #expect(try await host.nextPrompt().text == "hi")
+    return session.id
   }
 
   /// Runs a daemon that starts sessions on hosts played by `body`, then checks that every host is stopped and no token was logged.

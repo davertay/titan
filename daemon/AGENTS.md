@@ -26,4 +26,6 @@ Hosts get the daemon's environment without any `TITAN_` variable, plus their own
 
 The unified log cuts entries off after about 1 KB, but stderr has the full line. Text in it is public and saved to disk, so never log a token or prompt text.
 
+`titand` also logs diagnostics from `reportIssue`, with their source location. In-process tests keep the library's default reporter instead, so an unexpected diagnostic fails them. To expect one, put `withKnownIssue` around the whole daemon: its tasks don't see a block that starts after they do.
+
 Inside a session's launch and its host connection, log to `Logger.current`, which carries the session ID. Detached tasks and code outside any task don't inherit it, so pass them a logger.
