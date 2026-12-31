@@ -12,10 +12,10 @@ protocol AgentSession: Sendable {
   /// The turn carries on if the stream is dropped. Throws `AgentSessionError.busy` during a turn, and `.ended` after the end.
   func send(_ prompt: String) async throws -> AsyncThrowingStream<AgentEvent, any Error>
 
-  /// Fails the running turn, if there is one.
+  /// Fails the running turn, if there is one. Returns at the same time as `waitUntilEnded()`.
   func end() async
 
-  /// Returns once the session has ended, whether through `end()` or by itself.
+  /// Returns once the session has ended, whether through `end()` or by itself, and nothing it started is left running.
   func waitUntilEnded() async
 }
 
@@ -31,7 +31,7 @@ enum AgentSessionError: Error, Hashable, LocalizedError {
 
   var errorDescription: String? {
     switch self {
-    case .startFailed(let reason): "The session couldn't start: \(reason)"
+    case .startFailed(let reason): "The session couldn't start (see the daemon's log): \(reason)"
     case .busy: "The session is still working on an earlier prompt."
     case .turnFailed(let reason): "The turn failed: \(reason)"
     case .ended(let reason): "The session ended: \(reason)"

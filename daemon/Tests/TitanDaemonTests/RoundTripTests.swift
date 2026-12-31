@@ -67,29 +67,80 @@ struct RoundTripTests {
   }
 
   @Test
-  func stderrOfHostReachesDaemonLogWithSessionID() async throws {
-    let script = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: script) }
-    // An unknown driver makes the real host print an error.
-    let host = try compiledHost().path
-    try Data("#!/bin/sh\nexec '\(host)' \"$1\" \"$2\" \"$3\" \"$4\" --driver missing\n".utf8).write(to: script)
-    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
-
+  func killingHostFailsOnlyItsOwnSession() async throws {
     let log = LogRecorder()
-    let environment = ["TITAN_HOST_EXECUTABLE": script.path]
+    let environment = ["TITAN_HOST_EXECUTABLE": try compiledHost().path]
     try await withRunningDaemon(logger: log.logger) { settings, onRunning in
       Daemon(settings: settings, environment: environment, logger: log.logger, onRunning: onRunning)
     } body: { port in
       let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
-      let starting = Task { try await client.startSession() }
-      while !log.text.contains(#"unknown driver "missing""#) {
-        try await Task.sleep(for: .milliseconds(5))
-      }
-      starting.cancel()
-      await client.close()
+      let doomed = try await client.startSession()
+      let pid = try #require(log.text.firstMatch(of: /"pid": (\d+)/).flatMap { Int32($0.1) })
+      let other = try await client.startSession()
+      let otherPrompt = String(repeating: "word ", count: 50)
+      async let otherReply = client.sendPrompt(otherPrompt, sessionID: other).reduce("", +)
+
+      // The echo would take longer than the suite's time limit, so only a failure can end the turn.
+      let code = await failure(of: client.sendPrompt(String(repeating: "a ", count: 8000), sessionID: doomed)) { kill(pid, SIGKILL) }
+      #expect(code == .turnFailed)
+      #expect(await failure(of: client.sendPrompt("again", sessionID: doomed)) == .unknownSession)
+
+      #expect(try await otherReply == otherPrompt)
+      try await log.waitFor("The host was killed by signal 9.")
+      #expect(!processExists(pid))
+      #expect(log.text.matches(of: /Session ended.*/).filter { $0.output.contains(doomed) }.count == 1)
+      #expect(try await client.status().hosts == 1)
+    }
+  }
+
+  @Test
+  func hostThatExitsAtLaunchGivesExitCode() async throws {
+    let script = try HostScript("echo 'out of ink' >&2; exit 3")
+    let port = try freePort()
+    let environment = testEnvironment(port: port).merging(["TITAN_HOST_EXECUTABLE": script.url.path]) { $1 }
+    let titand = try await startTitand(port: port, environment: environment)
+
+    let titanctl = try Executable("titanctl", ["prompt", "hi"], environment: testEnvironment(port: port))
+    #expect(await titanctl.exitStatus() == 1)
+    let output = titanctl.output()
+    #expect(output.stdout.isEmpty)
+    #expect(output.stderr.contains("(launchFailed)"))
+    #expect(output.stderr.contains("(see the daemon's log): The host exited with code 3."))
+    #expect(!output.all.contains("out of ink"))
+
+    titand.signal(SIGTERM)
+    #expect(await titand.exitStatus() == 0)
+    let log = titand.output().all
+    #expect(log.contains("out of ink"))
+    #expect(log.contains(/Session ended.*The host exited with code 3\./) || log.contains(/The host exited with code 3\..*Session ended/))
+  }
+
+  @Test
+  func stderrOfHostReachesDaemonLogWithSessionID() async throws {
+    // An unknown driver makes the real host print an error and exit.
+    let script = try HostScript(#"exec '\#(compiledHost().path)' "$1" "$2" "$3" "$4" --driver missing"#)
+    let log = LogRecorder()
+    let environment = ["TITAN_HOST_EXECUTABLE": script.url.path]
+    try await withRunningDaemon(logger: log.logger) { settings, onRunning in
+      Daemon(settings: settings, environment: environment, logger: log.logger, onRunning: onRunning)
+    } body: { port in
+      let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+      let error = await #expect(throws: DaemonClientError.self) { try await client.startSession() }
+      #expect(error?.localizedDescription.contains("The host exited with code 2.") == true)
+      try await log.waitFor(#"unknown driver "missing""#)
     }
     let line = try #require(log.text.split(separator: "\n").first { $0.contains("unknown driver") })
     #expect(line.contains(/"session": [0-9A-F-]{36}/))
+  }
+
+  /// Returns the code of the error that ends the reply, or `nil` if it ends in another way.
+  private func failure(of reply: some AsyncSequence<String, any Error>, onText: () -> Void = {}) async -> ErrorCode? {
+    do {
+      for try await _ in reply { onText() }
+    } catch DaemonClientError.refused(let code, _) {
+      return code
+    } catch {}
+    return nil
   }
 
   private func childProcesses(of pid: Int32) throws -> [String] {
@@ -107,16 +158,4 @@ struct RoundTripTests {
     process.waitUntilExit()
     return String(decoding: output, as: UTF8.self)
   }
-}
-
-private func compiledHost() throws -> URL {
-  let repository = (1...4).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }
-  let host = repository.appending(path: "host/dist/harness-host")
-  guard FileManager.default.isExecutableFile(atPath: host.path) else { throw HostNotCompiled(path: host.path) }
-  return host
-}
-
-private struct HostNotCompiled: Error, CustomStringConvertible {
-  let path: String
-  var description: String { "There is no compiled Harness Host at \(path). Run `make host` from the repo root." }
 }

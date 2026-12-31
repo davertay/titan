@@ -1,6 +1,6 @@
 import ServiceLifecycle
 
-/// Holds only sessions that are running, and ends them when the daemon stops.
+/// Holds only sessions that are running or whose host is being stopped, and ends them when the daemon stops.
 actor RunningSessions: Service {
   private let launcher: any AgentSessionLaunching
   private var sessions: [String: any AgentSession] = [:]

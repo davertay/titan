@@ -1,3 +1,4 @@
+import Dependencies
 import Foundation
 import Testing
 
@@ -5,19 +6,15 @@ import Testing
 
 /// Launches shell scripts in place of the host.
 @Suite(.timeLimit(.minutes(1)))
-final class LocalProcessProvisionerTests {
-  private let script = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+struct LocalProcessProvisionerTests {
   private let credentials = HostCredentials(sessionID: "s1", token: .random())
   private let log = LogRecorder()
-
-  deinit {
-    try? FileManager.default.removeItem(at: script)
-  }
+  private let clock = TestClock()
 
   @Test
   func passesDialBackSettings() async throws {
     try await launch(#"echo "$# arguments: $*" >&2"#)
-    try await waitForLog("6 arguments: --daemon ws://127.0.0.1:4321/host --session s1 --driver echo")
+    try await log.waitFor("6 arguments: --daemon ws://127.0.0.1:4321/host --session s1 --driver echo")
   }
 
   @Test
@@ -33,7 +30,7 @@ final class LocalProcessProvisionerTests {
       """,
       environment: environment
     )
-    try await waitForLog("Host stderr: done")
+    try await log.waitFor("Host stderr: done")
     #expect(log.text.contains("has token"))
     #expect(log.text.contains("KEPT=yes"))
     let names = log.text.matches(of: /TITAN_\w+/).map { String($0.output) }
@@ -44,7 +41,7 @@ final class LocalProcessProvisionerTests {
   @Test
   func logsStderrByLineWithSessionID() async throws {
     try await launch(#"printf 'first\n\nsec' >&2; sleep 0.1; printf 'ond\nlast' >&2"#)
-    try await waitForLog("last")
+    try await log.waitFor("last")
     let lines = log.text.split(separator: "\n").filter { $0.contains("Host stderr") }
     #expect(lines == ["first", "second", "last"].map { #"info Host stderr: \#($0) ["session": s1]"# })
   }
@@ -52,48 +49,145 @@ final class LocalProcessProvisionerTests {
   @Test
   func neverLogsToken() async throws {
     try await launch(#"echo "token: $TITAN_HOST_TOKEN." >&2"#)
-    try await waitForLog("token: <token>.")
+    try await log.waitFor("token: <token>.")
     #expect(!log.text.contains(credentials.token.rawValue))
   }
 
   @Test(arguments: ["yes | head -c 300000 >&2", "head -c 300000 /dev/zero | tr '\\0' x >&2"])
   func drainsMoreThanPipeHolds(output: String) async throws {
     try await launch("\(output); echo; echo done >&2")
-    try await waitForLog("done")
+    try await log.waitFor("done")
   }
 
   @Test
   func reportsProgramThatCannotRun() async throws {
-    try Data("not a program".utf8).write(to: script)
-    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
-    let provisioner = try provisioner(environment: [:])
-    try FileManager.default.removeItem(at: script)
-    let error = await #expect(throws: HostLaunchError.self) { try await provisioner.launch(self.credentials) }
-    #expect(error?.localizedDescription.contains(script.path) == true)
+    let provisioner: LocalProcessProvisioner
+    let path: String
+    do {
+      let script = try HostScript("")
+      path = script.url.path
+      provisioner = try self.provisioner(script, environment: [:])
+    }
+    let error = await #expect(throws: HostLaunchError.self) { try await provisioner.launch(credentials) }
+    #expect(error?.localizedDescription.contains(path) == true)
     #expect(error?.localizedDescription.contains(credentials.token.rawValue) == false)
   }
 
-  private func launch(_ body: String, environment: [String: String] = ["PATH": "/usr/bin:/bin"]) async throws {
-    try Data("#!/bin/sh\n\(body)\n".utf8).write(to: script)
-    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
-    try await provisioner(environment: environment).launch(credentials)
+  @Test(arguments: [
+    ("exit 0", HostExit.exited(code: 0)),
+    ("exit 3", .exited(code: 3)),
+    ("kill -KILL $$", .killed(signal: SIGKILL)),
+  ])
+  func reportsHowHostExited(body: String, exit: HostExit) async throws {
+    let host = try await launch(body)
+    #expect(await host.waitUntilExit() == exit)
+    await host.stop()
+    #expect(await host.waitUntilExit() == exit)
   }
 
-  private func provisioner(environment: [String: String]) throws -> LocalProcessProvisioner {
+  @Test
+  func stopsHostWithSIGTERM() async throws {
+    let host = try await launch("trap 'exit 7' TERM; echo ready >&2; while :; do sleep 0.01; done")
+    try await log.waitFor("ready")
+    await host.stop()
+    #expect(await host.waitUntilExit() == .exited(code: 7))
+  }
+
+  @Test
+  func killsHostThatIgnoresSIGTERMAfterThreeSeconds() async throws {
+    let host = try await launch("trap 'echo ignored >&2' TERM; echo ready >&2; while :; do sleep 0.01; done")
+    let pid = try #require(host as? LocalHostProcess).pid
+    try await log.waitFor("ready")
+    let stopping = Task { await host.stop() }
+    try await log.waitFor("ignored")
+
+    await clock.advance(by: .milliseconds(2900))
+    #expect(!log.text.contains("Killing"))
+    #expect(processExists(pid))
+
+    await clock.advance(by: .milliseconds(100))
+    await stopping.value
+    #expect(await host.waitUntilExit() == .killed(signal: SIGKILL))
+    #expect(!processExists(pid))
+    #expect(log.text.contains("Killing a host that ignored SIGTERM"))
+  }
+
+  @Test
+  func hostThatNeverRegistersFailsStartAndIsKilled() async throws {
+    let script = try HostScript("trap 'echo ignored >&2' TERM; echo ready >&2; while :; do sleep 0.01; done")
+    let tokens = InMemoryHostTokenStore()
+    let provisioner = RecordingProvisioner(base: try provisioner(script, environment: ["PATH": "/usr/bin:/bin"]))
+    let launcher = withDependencies {
+      $0.continuousClock = clock
+      $0.uuid = .init { UUID() }
+    } operation: {
+      HostSessionLauncher(tokens: tokens, provisioner: provisioner, logger: log.logger)
+    }
+    let starting = Task { try await launcher.start() }
+    try await log.waitFor("ready")
+    let (credentials, host) = try await provisioner.nextLaunch()
+    #expect(tokens.session(for: credentials.token.rawValue) != nil)
+
+    await clock.advance(by: .milliseconds(14_900))
+    #expect(!log.text.contains("Session ended"))
+    await clock.advance(by: .milliseconds(100))
+    let reason = "The host didn't connect within 15 seconds."
+    await #expect(throws: AgentSessionError.startFailed(reason: reason)) { try await starting.value }
+    #expect(tokens.session(for: credentials.token.rawValue) == nil)
+    let line = try #require(log.text.split(separator: "\n").first { $0.contains("Session ended") })
+    #expect(line.contains(reason))
+    #expect(line.contains(credentials.sessionID))
+
+    try await log.waitFor("ignored")
+    await clock.advance(by: LocalHostProcess.stopLimit)
+    #expect(await host.waitUntilExit() == .killed(signal: SIGKILL))
+  }
+
+  @discardableResult
+  private func launch(_ body: String, environment: [String: String] = ["PATH": "/usr/bin:/bin"]) async throws -> any RunningHost {
+    let script = try HostScript(body)
+    let host = try await provisioner(script, environment: environment).launch(credentials)
+    // The shell opens the script only once it runs, so keep the file until the host is gone.
+    Task {
+      _ = await host.waitUntilExit()
+      withExtendedLifetime(script) {}
+    }
+    return host
+  }
+
+  private func provisioner(_ script: HostScript, environment: [String: String]) throws -> LocalProcessProvisioner {
     let port = ListeningPort()
     port.set(4321)
-    return LocalProcessProvisioner(
-      executable: try HostExecutable(environment: ["TITAN_HOST_EXECUTABLE": script.path], daemon: nil),
-      environment: environment,
-      port: port,
-      logger: log.logger
-    )
+    return try withDependencies {
+      $0.continuousClock = clock
+    } operation: {
+      LocalProcessProvisioner(
+        executable: try HostExecutable(environment: ["TITAN_HOST_EXECUTABLE": script.url.path], daemon: nil),
+        environment: environment,
+        port: port,
+        logger: log.logger
+      )
+    }
+  }
+}
+
+/// Tells the test about each host that `base` launches.
+private final class RecordingProvisioner: HostProvisioning {
+  private let base: any HostProvisioning
+  private let launches = AsyncStream<(HostCredentials, any RunningHost)>.makeStream()
+
+  init(base: any HostProvisioning) {
+    self.base = base
   }
 
-  /// Runs until the suite's time limit if the text never appears.
-  private func waitForLog(_ text: String) async throws {
-    while !log.text.contains(text) {
-      try await Task.sleep(for: .milliseconds(5))
-    }
+  func launch(_ credentials: HostCredentials) async throws -> any RunningHost {
+    let host = try await base.launch(credentials)
+    launches.continuation.yield((credentials, host))
+    return host
+  }
+
+  func nextLaunch() async throws -> (HostCredentials, any RunningHost) {
+    for await launch in launches.stream { return launch }
+    throw CancellationError()
   }
 }

@@ -1,8 +1,13 @@
 import HostProtocol
 import Logging
 
-/// A session run by the host that registers for it. It ends for good when that host's connection does.
+/// A session run by the host that registers for it. It ends for good when that host exits or loses its connection.
+/// Both usually happen, in either order, and only the first counts.
 actor HostSession: AgentSession {
+  static let startLimit = Duration.seconds(15)
+  /// How long a start waits, after losing the connection, for the exit code of a host that is on its way out.
+  static let exitCodeLimit = Duration.seconds(1)
+
   private enum State {
     case waitingForHost
     case starting(commandID: String)
@@ -12,6 +17,7 @@ actor HostSession: AgentSession {
   }
 
   nonisolated let id: String
+  private let clock: any Clock<Duration>
   private let logger: Logger
   private let onEnd: @Sendable () -> Void
   private let starting = AsyncThrowingStream<Never, any Error>.makeStream()
@@ -19,16 +25,25 @@ actor HostSession: AgentSession {
   private var commands: AsyncStream<DaemonMessage>.Continuation?
   private var commandCount = 0
   private var endWaiters: [CheckedContinuation<Void, Never>] = []
+  private var startLimits: [Task<Void, any Error>] = []
+  private var host: (any RunningHost)?
+  private var stopping: Task<Void, Never>?
 
   /// - Parameter onEnd: Called once, before anyone waiting on the session learns that it ended.
-  init(id: String, logger: Logger, onEnd: @escaping @Sendable () -> Void) {
+  init(id: String, clock: any Clock<Duration>, logger: Logger, onEnd: @escaping @Sendable () -> Void) {
     self.id = id
+    self.clock = clock
     self.logger = logger
     self.onEnd = onEnd
   }
 
-  /// Throws if the session ends before it is ready for prompts. Only one task may wait.
-  func waitUntilStarted() async throws {
+  /// Launches the host and waits until the session is ready for prompts. Throws if it ends before that. Call this only once.
+  func start(launch: @Sendable () async throws -> any RunningHost) async throws {
+    limitStart(to: Self.startLimit) { state in
+      let problem = if case .waitingForHost = state { "didn't connect" } else { "connected, but didn't start the session" }
+      return "The host \(problem) within \(Self.startLimit.components.seconds) seconds."
+    }
+    watch(try await launch())
     for try await _ in starting.stream {}
     try Task.checkCancellation()
   }
@@ -44,13 +59,14 @@ actor HostSession: AgentSession {
     return events
   }
 
-  func end() {
+  func end() async {
     end(reason: "The daemon ended it.")
+    await waitUntilEnded()
   }
 
   func waitUntilEnded() async {
-    if case .ended = state { return }
-    await withCheckedContinuation { endWaiters.append($0) }
+    if !hasEnded { await withCheckedContinuation { endWaiters.append($0) } }
+    await stopping?.value
   }
 
   // MARK: - Host side
@@ -81,6 +97,7 @@ actor HostSession: AgentSession {
     switch (state, event.event) {
     case (.starting(event.commandId), .sessionStarted):
       state = .idle
+      cancelStartLimits()
       starting.continuation.finish()
     case (.starting(event.commandId), .error(let error)):
       end(reason: error.message)
@@ -97,11 +114,23 @@ actor HostSession: AgentSession {
     }
   }
 
+  /// Must not be called for a connection that `register` refused.
+  func connectionLost(reason: String) {
+    if case .starting = state {
+      limitStart(to: Self.exitCodeLimit) { _ in reason }
+    } else {
+      end(reason: reason)
+    }
+  }
+
+  /// Fails the start or running turn at once, and leaves the host to be stopped in the background.
   /// Does nothing if the session has already ended.
   func end(reason: String) {
+    if hasEnded { return }
     let previous = state
-    if case .ended = previous { return }
     state = .ended(reason: reason)
+    cancelStartLimits()
+    stopHost()
     onEnd()
     logger.info("Session ended", metadata: ["session": "\(id)", "reason": "\(reason)"])
     commands?.finish()
@@ -111,6 +140,42 @@ actor HostSession: AgentSession {
     }
     endWaiters.forEach { $0.resume() }
     endWaiters = []
+  }
+
+  private var hasEnded: Bool {
+    if case .ended = state { true } else { false }
+  }
+
+  private func watch(_ host: any RunningHost) {
+    self.host = host
+    // The session can end while its host is still being launched.
+    if hasEnded { return stopHost() }
+    Task {
+      let exit = await host.waitUntilExit()
+      logger.info("Host exited", metadata: ["session": "\(id)", "reason": "\(exit.reason)"])
+      end(reason: exit.reason)
+    }
+  }
+
+  private func stopHost() {
+    guard let host else { return }
+    stopping = Task { await host.stop() }
+  }
+
+  private func limitStart(to limit: Duration, reason: @escaping @Sendable (State) -> String) {
+    startLimits.append(clock.after(limit) { await self.failStart(reason: reason) })
+  }
+
+  private func failStart(reason: (State) -> String) {
+    switch state {
+    case .waitingForHost, .starting: end(reason: reason(state))
+    case .idle, .runningTurn, .ended: break
+    }
+  }
+
+  private func cancelStartLimits() {
+    startLimits.forEach { $0.cancel() }
+    startLimits = []
   }
 
   private func issue(_ command: HostCommand) -> String {

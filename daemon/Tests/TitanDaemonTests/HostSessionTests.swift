@@ -1,5 +1,6 @@
 import ClientProtocol
 import DaemonClient
+import Dependencies
 import DependenciesTestSupport
 import Foundation
 import HostProtocol
@@ -184,7 +185,7 @@ struct HostSessionTests {
       let reason = "Host protocol version 2 is unsupported. This daemon supports version 1."
       #expect(try await host.closure() == .init(code: HostProtocolConstants.unsupportedVersionCloseCode, reason: reason))
       let error = await #expect(throws: AgentSessionError.self) { try await starting.value }
-      #expect(error?.localizedDescription == "The session couldn't start: \(reason)")
+      #expect(error?.localizedDescription == "The session couldn't start (see the daemon's log): \(reason)")
       #expect(hosts.log.text.contains(reason))
       #expect(await hosts.accepts(credentials.token) == false)
     }
@@ -218,15 +219,122 @@ struct HostSessionTests {
   }
 
   @Test
-  func lostConnectionFailsStart() async throws {
-    try await withHosts { hosts in
+  func lostConnectionFailsStartOfHostThatKeepsRunning() async throws {
+    let clock = TestClock()
+    try await withHosts(clock: clock) { hosts in
       let (starting, credentials) = try await hosts.launch()
       let host = TestHost(port: hosts.port, token: credentials.token)
       try await host.register(sessionID: credentials.sessionID)
       _ = try await host.nextCommand()
       host.close()
+      try await hosts.waitForNoConnections()
+      await clock.advance(by: HostSession.exitCodeLimit)
       await #expect(throws: AgentSessionError.startFailed(reason: "The host's connection closed.")) { try await starting.value }
-      #expect(await hosts.accepts(credentials.token) == false)
+      try await hosts.expectCleanEnd(credentials, reason: "The host's connection closed.")
+    }
+  }
+
+  @Test
+  func exitAfterLostConnectionGivesExitCodeOfFailedStart() async throws {
+    try await withHosts(clock: TestClock()) { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      let host = TestHost(port: hosts.port, token: credentials.token)
+      try await host.register(sessionID: credentials.sessionID)
+      _ = try await host.nextCommand()
+      host.close()
+      try await hosts.waitForNoConnections()
+      hosts.provisioner.process(for: credentials.sessionID)?.exit(.exited(code: 3))
+      await #expect(throws: AgentSessionError.startFailed(reason: "The host exited with code 3.")) { try await starting.value }
+      try await hosts.expectCleanEnd(credentials, reason: "The host exited with code 3.")
+    }
+  }
+
+  @Test
+  func exitBeforeRegisteringFailsStart() async throws {
+    try await withHosts(clock: TestClock()) { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      hosts.provisioner.process(for: credentials.sessionID)?.exit(.exited(code: 3))
+      await #expect(throws: AgentSessionError.startFailed(reason: "The host exited with code 3.")) { try await starting.value }
+      try await hosts.expectCleanEnd(credentials, reason: "The host exited with code 3.")
+    }
+  }
+
+  @Test(arguments: [
+    (false, "The host didn't connect within 15 seconds."),
+    (true, "The host connected, but didn't start the session within 15 seconds."),
+  ])
+  func startFailsAfterFifteenSeconds(registers: Bool, reason: String) async throws {
+    let clock = TestClock()
+    try await withHosts(clock: clock) { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      let host = TestHost(port: hosts.port, token: credentials.token)
+      if registers {
+        try await host.register(sessionID: credentials.sessionID)
+        _ = try await host.nextCommand()
+      }
+      await clock.advance(by: .milliseconds(14_900))
+      #expect(!hosts.log.text.contains("Session ended"))
+      #expect(hosts.provisioner.process(for: credentials.sessionID)?.isRunning == true)
+
+      await clock.advance(by: .milliseconds(100))
+      await #expect(throws: AgentSessionError.startFailed(reason: reason)) { try await starting.value }
+      try await hosts.expectCleanEnd(credentials, reason: reason)
+    }
+  }
+
+  @Test
+  func startedSessionHasNoTimeLimit() async throws {
+    let clock = TestClock()
+    try await withHosts(clock: clock) { hosts in
+      let (session, host) = try await hosts.startSession()
+      await clock.advance(by: .seconds(3600))
+      let events = try await session.send("hi")
+      let (_, command) = try await host.nextPrompt()
+      await clock.advance(by: .seconds(3600))
+      try await host.send(.turnEnd(.init(reason: .completed)), answering: command)
+      #expect(try await Self.collect(events) == [])
+    }
+  }
+
+  @Test(arguments: [true, false])
+  func deadHostEndsSessionOnce(exitsFirst: Bool) async throws {
+    try await withHosts(clock: TestClock()) { hosts in
+      let (session, host) = try await hosts.startSession()
+      let credentials = try #require(hosts.provisioner.allCredentials.first)
+      let process = try #require(hosts.provisioner.process(for: session.id))
+      let events = try await session.send("hi")
+      _ = try await host.nextPrompt()
+
+      let reason: String
+      if exitsFirst {
+        reason = "The host was killed by signal 9."
+        process.exit(.killed(signal: SIGKILL))
+      } else {
+        reason = "The host's connection closed."
+        host.close()
+      }
+      await #expect(throws: AgentSessionError.ended(reason: reason)) { try await Self.collect(events) }
+      if exitsFirst { host.close() }
+      try await hosts.waitForNoConnections()
+      try await hosts.log.waitFor("Host exited")
+      try await hosts.expectCleanEnd(credentials, reason: reason)
+    }
+  }
+
+  @Test
+  func failureLeavesOtherSessionRunning() async throws {
+    try await withHosts(clock: TestClock()) { hosts in
+      let (doomed, _) = try await hosts.startSession()
+      let (session, host) = try await hosts.startSession()
+      let failing = try await doomed.send("hi")
+      let events = try await session.send("hi")
+      let (_, command) = try await host.nextPrompt()
+      hosts.provisioner.process(for: doomed.id)?.exit(.exited(code: 1))
+      await #expect(throws: AgentSessionError.ended(reason: "The host exited with code 1.")) { try await Self.collect(failing) }
+
+      try await host.send(.textDelta(.init(text: "fine")), answering: command)
+      try await host.send(.turnEnd(.init(reason: .completed)), answering: command)
+      #expect(try await Self.collect(events) == [.text("fine")])
     }
   }
 
@@ -250,6 +358,7 @@ struct HostSessionTests {
       let events = try await session.send("hi")
       _ = try await host.nextPrompt()
       await session.end()
+      #expect(hosts.provisioner.process(for: session.id)?.isRunning == false)
       await #expect(throws: AgentSessionError.ended(reason: "The daemon ended it.")) { try await Self.collect(events) }
       await session.waitUntilEnded()
       #expect(try await host.closure().code == 1000)
@@ -279,20 +388,28 @@ struct HostSessionTests {
       #expect(await hosts.accepts(credentials.token))
       starting.cancel()
       await #expect(throws: CancellationError.self) { try await starting.value }
+      #expect(hosts.provisioner.process(for: credentials.sessionID)?.isRunning == false)
       #expect(await hosts.accepts(credentials.token) == false)
     }
   }
 
-  /// Runs a daemon that starts sessions on hosts played by `body`, then checks that no token was logged.
-  private func withHosts(_ body: (Hosts) async throws -> Void) async throws {
+  /// Runs a daemon that starts sessions on hosts played by `body`, then checks that every host is stopped and no token was logged.
+  private func withHosts(clock: any Clock<Duration> = ContinuousClock(), _ body: (Hosts) async throws -> Void) async throws {
     let log = LogRecorder()
     let tokens = InMemoryHostTokenStore()
     let provisioner = TestHostProvisioner()
-    let launcher = HostSessionLauncher(tokens: tokens, provisioner: provisioner, logger: log.logger)
-    try await withDaemon(hostTokens: tokens, launcher: launcher, logger: log.logger) { port in
-      try await body(Hosts(port: port, provisioner: provisioner, launcher: launcher, log: log))
+    try await withDependencies {
+      $0.continuousClock = clock
+    } operation: {
+      let launcher = HostSessionLauncher(tokens: tokens, provisioner: provisioner, logger: log.logger)
+      try await withDaemon(hostTokens: tokens, launcher: launcher, logger: log.logger) { port in
+        try await body(Hosts(port: port, provisioner: provisioner, launcher: launcher, log: log))
+      }
     }
     #expect(!provisioner.allCredentials.isEmpty)
+    for process in provisioner.allProcesses {
+      _ = await process.waitUntilExit()
+    }
     for credentials in provisioner.allCredentials {
       #expect(log.text.contains(credentials.sessionID))
       #expect(!log.text.contains(credentials.token.rawValue))
@@ -325,6 +442,23 @@ private struct Hosts: Sendable {
     let host = TestHost(port: port, token: credentials.token)
     try await host.start(sessionID: credentials.sessionID)
     return (try await starting.value, host)
+  }
+
+  func waitForNoConnections() async throws {
+    let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+    while try await client.status().hosts > 0 {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+  }
+
+  /// Checks that the host is stopped, its token is revoked, and the end is logged once.
+  func expectCleanEnd(_ credentials: HostCredentials, reason: String) async throws {
+    let process = try #require(provisioner.process(for: credentials.sessionID))
+    _ = await process.waitUntilExit()
+    #expect(await accepts(credentials.token) == false)
+    let ends = log.text.split(separator: "\n").filter { $0.contains("Session ended") && $0.contains(credentials.sessionID) }
+    #expect(ends.count == 1)
+    #expect(ends.first?.contains(reason) == true)
   }
 
   func accepts(_ token: HostToken) async -> Bool {

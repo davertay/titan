@@ -1,4 +1,5 @@
 import ClientProtocol
+import Dependencies
 import Foundation
 import Logging
 
@@ -8,13 +9,22 @@ struct LocalProcessProvisioner: HostProvisioning {
   private static let tokenVariable = "TITAN_HOST_TOKEN"
   private static let driver = "echo"
 
-  let executable: HostExecutable
-  /// The daemon's own environment. Hosts don't get its `TITAN_` variables, because one holds the client token.
-  let environment: [String: String]
-  let port: ListeningPort
-  let logger: Logger
+  private let executable: HostExecutable
+  private let environment: [String: String]
+  private let port: ListeningPort
+  private let logger: Logger
+  @Dependency(\.continuousClock)
+  private var clock
 
-  func launch(_ credentials: HostCredentials) async throws {
+  /// - Parameter environment: The daemon's own. Hosts don't get its `TITAN_` variables, because one holds the client token.
+  init(executable: HostExecutable, environment: [String: String], port: ListeningPort, logger: Logger) {
+    self.executable = executable
+    self.environment = environment
+    self.port = port
+    self.logger = logger
+  }
+
+  func launch(_ credentials: HostCredentials) async throws -> any RunningHost {
     guard let port = port.value else { throw HostLaunchError.notListening }
     let process = Process()
     process.executableURL = executable.url
@@ -29,17 +39,18 @@ struct LocalProcessProvisioner: HostProvisioning {
     process.standardOutput = FileHandle.nullDevice
     let stderr = Pipe()
     process.standardError = stderr
-    // Until it runs, the handler's reference to the process keeps the object alive.
-    process.terminationHandler = { _ in process.terminationHandler = nil }
 
+    var hostLogger = logger
+    hostLogger[metadataKey: "session"] = "\(credentials.sessionID)"
+    let host: LocalHostProcess
     do {
-      try process.run()
+      host = try LocalHostProcess(running: process, clock: clock, logger: hostLogger)
     } catch {
-      process.terminationHandler = nil
       throw HostLaunchError.notRun(path: executable.url.path(percentEncoded: false), reason: error.localizedDescription)
     }
     HostErrorLog(credentials: credentials, logger: logger).drain(stderr.fileHandleForReading)
-    logger.info("Launched a host", metadata: ["session": "\(credentials.sessionID)", "pid": "\(process.processIdentifier)"])
+    hostLogger.info("Launched a host", metadata: ["pid": "\(host.pid)"])
+    return host
   }
 }
 

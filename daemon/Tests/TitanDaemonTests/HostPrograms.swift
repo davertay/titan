@@ -1,0 +1,32 @@
+import Foundation
+
+func compiledHost() throws -> URL {
+  let repository = (1...4).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+  let host = repository.appending(path: "host/dist/harness-host")
+  guard FileManager.default.isExecutableFile(atPath: host.path) else { throw HostNotCompiled(path: host.path) }
+  return host
+}
+
+private struct HostNotCompiled: Error, CustomStringConvertible {
+  let path: String
+  var description: String { "There is no compiled Harness Host at \(path). Run `make host` from the repo root." }
+}
+
+/// A shell script that stands in for the host. The file is deleted when the test drops this.
+final class HostScript: Sendable {
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+
+  init(_ body: String) throws {
+    try Data("#!/bin/sh\n\(body)\n".utf8).write(to: url)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+  }
+
+  deinit {
+    try? FileManager.default.removeItem(at: url)
+  }
+}
+
+/// Whether the process exists, including one that has exited but that its parent hasn't noticed yet.
+func processExists(_ pid: Int32) -> Bool {
+  kill(pid, 0) == 0
+}

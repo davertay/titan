@@ -28,8 +28,8 @@ struct HostConnection: Sendable {
 
     await withTaskGroup { group in
       group.addTask { await send(commands, to: outbound) }
-      let reason = await receive(&messages, outbound)
-      await session.end(reason: reason)
+      await receive(&messages, outbound)
+      group.cancelAll()
     }
   }
 
@@ -44,20 +44,20 @@ struct HostConnection: Sendable {
     try? await outbound.close(.normalClosure, reason: nil)
   }
 
-  /// Returns why no more messages can arrive.
-  private func receive(_ messages: inout WebSocketInboundMessageStream.AsyncIterator, _ outbound: WebSocketOutboundWriter) async -> String {
+  /// Returns once no more messages can arrive, after telling the session why.
+  private func receive(_ messages: inout WebSocketInboundMessageStream.AsyncIterator, _ outbound: WebSocketOutboundWriter) async {
     do {
       while let message = try await messages.next() {
         guard let message = Self.decode(message) else {
           let reason = "The host sent a malformed message."
           try? await outbound.close(.dataInconsistentWithMessage, reason: reason)
-          return reason
+          return await session.end(reason: reason)
         }
         await session.receive(message)
       }
-      return "The host's connection closed."
+      await session.connectionLost(reason: "The host's connection closed.")
     } catch {
-      return "The host's connection failed: \(error)"
+      await session.connectionLost(reason: "The host's connection failed: \(error)")
     }
   }
 

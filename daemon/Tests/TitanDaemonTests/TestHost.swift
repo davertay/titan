@@ -5,23 +5,57 @@ import Synchronization
 
 @testable import TitanDaemon
 
-/// Launches nothing. The test takes the credentials and plays the host.
+/// Launches no real process. The test takes the credentials and plays the host.
 final class TestHostProvisioner: HostProvisioning {
   private let launches = AsyncStream<HostCredentials>.makeStream()
-  private let issued = Mutex<[HostCredentials]>([])
+  private let launched = Mutex<[(credentials: HostCredentials, process: TestHostProcess)]>([])
 
   /// The credentials of every launch so far.
-  var allCredentials: [HostCredentials] { issued.withLock { $0 } }
+  var allCredentials: [HostCredentials] { launched.withLock { $0.map(\.credentials) } }
+  var allProcesses: [TestHostProcess] { launched.withLock { $0.map(\.process) } }
 
-  func launch(_ credentials: HostCredentials) async throws {
-    issued.withLock { $0.append(credentials) }
+  func process(for sessionID: String) -> TestHostProcess? {
+    launched.withLock { $0.first { $0.credentials.sessionID == sessionID }?.process }
+  }
+
+  func launch(_ credentials: HostCredentials) async throws -> any RunningHost {
+    let process = TestHostProcess()
+    launched.withLock { $0.append((credentials, process)) }
     launches.continuation.yield(credentials)
+    return process
   }
 
   /// Waits for the next session to need a host.
   func nextLaunch() async throws -> HostCredentials {
     for await credentials in launches.stream { return credentials }
     throw CancellationError()
+  }
+}
+
+/// Exits when the test or the daemon says so. Its connection is a separate `TestHost`.
+final class TestHostProcess: RunningHost {
+  private let exited = AsyncStream<Never>.makeStream()
+  private let finished: Task<Void, Never>
+  private let howItExited = Mutex(HostExit?.none)
+
+  init() {
+    finished = Task { [stream = exited.stream] in for await _ in stream {} }
+  }
+
+  var isRunning: Bool { howItExited.withLock { $0 == nil } }
+
+  func exit(_ exit: HostExit) {
+    howItExited.withLock { $0 = $0 ?? exit }
+    exited.continuation.finish()
+  }
+
+  func waitUntilExit() async -> HostExit {
+    await finished.value
+    return howItExited.withLock { $0! }
+  }
+
+  func stop() async {
+    exit(.exited(code: 0))
   }
 }
 
@@ -106,6 +140,13 @@ final class LogRecorder: Sendable {
 
   var logger: Logger {
     Logger(label: "test") { _ in Handler(recorder: self) }
+  }
+
+  /// Runs until the suite's time limit if the text never appears.
+  func waitFor(_ text: String) async throws {
+    while !self.text.contains(text) {
+      try await Task.sleep(for: .milliseconds(5))
+    }
   }
 
   private struct Handler: LogHandler {

@@ -15,6 +15,8 @@ swift run titanctl prompt "hi"     # Add --session <id> to continue a session
 
 `LocalProcessProvisioner` is the only code that knows how a host is started. Hosts get the daemon's environment without any `TITAN_` variable, plus their own `TITAN_HOST_TOKEN`. Their stderr goes to the daemon's log.
 
-`RoundTripTests` needs the compiled host. `make test-daemon` builds it; before running `swift test` here, run `make host`. Tests of client requests use `FakeSessionLauncher` instead. Tests of host connections use `HostSessionLauncher` with `TestHostProvisioner`, and play the host over a real WebSocket with `TestHost`.
+`HostSession` ends once, on whichever comes first: the host exiting, its connection closing, a time limit or `end()`. Ending it revokes the token and stops the host with SIGTERM, then SIGKILL. A new way for a session to fail must go through `end(reason:)`.
+
+`RoundTripTests` needs the compiled host. `make test-daemon` builds it; before running `swift test` here, run `make host`. Tests of client requests use `FakeSessionLauncher` instead. Tests of host connections use `HostSessionLauncher` with `TestHostProvisioner`, and play the host over a real WebSocket with `TestHost`. Use `HostScript` for a misbehaving host process, and `TestClock` for time limits. A suite's `.dependencies` trait overrides a clock captured earlier, so set the test clock around the whole test body.
 
 The token rules in the root `AGENTS.md` apply here.

@@ -4,7 +4,7 @@ import Logging
 /// Starts a host that dials back to the daemon and registers with these credentials.
 protocol HostProvisioning: Sendable {
   /// Returns without waiting for the host to register.
-  func launch(_ credentials: HostCredentials) async throws
+  func launch(_ credentials: HostCredentials) async throws -> any RunningHost
 }
 
 struct HostCredentials: Hashable, Sendable {
@@ -16,6 +16,8 @@ struct HostSessionLauncher: AgentSessionLaunching {
   private let tokens: any HostTokenStoring
   private let provisioner: any HostProvisioning
   private let logger: Logger
+  @Dependency(\.continuousClock)
+  private var clock
   @Dependency(\.uuid)
   private var uuid
 
@@ -25,16 +27,19 @@ struct HostSessionLauncher: AgentSessionLaunching {
     self.logger = logger
   }
 
-  /// Waits for the host without a time limit. Cancelling ends the session.
+  /// Cancelling ends the session, and then returns only once the host is gone.
   func start() async throws -> any AgentSession {
     let credentials = HostCredentials(sessionID: uuid().uuidString, token: .random())
-    let session = HostSession(id: credentials.sessionID, logger: logger) { [tokens] in tokens.revoke(credentials.token) }
+    let session = HostSession(id: credentials.sessionID, clock: clock, logger: logger) { [tokens] in tokens.revoke(credentials.token) }
     tokens.add(credentials.token, for: session)
     do {
-      try await provisioner.launch(credentials)
-      try await session.waitUntilStarted()
+      try await session.start { [provisioner] in try await provisioner.launch(credentials) }
+    } catch let error as CancellationError {
+      await session.end(reason: "The start was cancelled.")
+      await session.waitUntilEnded()
+      throw error
     } catch {
-      await session.end(reason: error is CancellationError ? "The start was cancelled." : error.localizedDescription)
+      await session.end(reason: error.localizedDescription)
       throw error
     }
     return session
