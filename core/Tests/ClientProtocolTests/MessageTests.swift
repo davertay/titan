@@ -1,0 +1,49 @@
+import ClientProtocol
+import CustomDump
+import Foundation
+import Testing
+
+@Suite
+struct MessageTests {
+  @Test(arguments: [
+    (#"{"id":"q1","query":{"type":"status"},"type":"query"}"#, ClientRequest.query(.init(id: "q1", query: .status))),
+    (#"{"id":"q1","query":{"type":"later"},"type":"query"}"#, .query(.init(id: "q1", query: .unknown(type: "later")))),
+    (#"{"id":"c1","type":"later"}"#, .unknown(type: "later", id: "c1")),
+    (#"{"type":"later"}"#, .unknown(type: "later", id: nil)),
+  ])
+  func request(json: String, request: ClientRequest) throws {
+    expectNoDifference(try decode(json), request)
+    expectNoDifference(try encode(request), json)
+  }
+
+  @Test(arguments: [
+    (
+      #"{"id":"q1","result":{"pid":4312,"type":"status","uptime":192,"version":"0.1.0"},"type":"reply"}"#,
+      ClientReply.reply(.init(id: "q1", result: .status(.init(version: "0.1.0", pid: 4312, uptime: 192))))
+    ),
+    (#"{"id":"q1","result":{"type":"later"},"type":"reply"}"#, .reply(.init(id: "q1", result: .unknown(type: "later")))),
+    (#"{"code":"unsupported","id":"q1","message":"No","type":"error"}"#, .error(.init(id: "q1", code: .unsupported, message: "No"))),
+    (#"{"code":"later","message":"No","type":"error"}"#, .error(.init(id: nil, code: ErrorCode(rawValue: "later"), message: "No"))),
+    (#"{"type":"later"}"#, .unknown(type: "later")),
+  ])
+  func reply(json: String, reply: ClientReply) throws {
+    expectNoDifference(try decode(json), reply)
+    expectNoDifference(try encode(reply), json)
+  }
+
+  @Test
+  func ignoresExtraFields() throws {
+    let json = #"{"type":"query","id":"q1","extra":1,"query":{"type":"status","extra":[]}}"#
+    expectNoDifference(try decode(json), ClientRequest.query(.init(id: "q1", query: .status)))
+  }
+
+  private func decode<Message: Decodable>(_ json: String) throws -> Message {
+    try JSONDecoder().decode(Message.self, from: Data(json.utf8))
+  }
+
+  private func encode(_ message: some Encodable) throws -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    return String(decoding: try encoder.encode(message), as: UTF8.self)
+  }
+}

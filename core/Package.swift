@@ -6,7 +6,9 @@ let package = Package(
   name: "Core",
   platforms: [.macOS(.v15)],
   products: [
+    .library(name: "ClientProtocol", targets: ["ClientProtocol"]),
     .library(name: "Core", targets: ["Core"]),
+    .library(name: "DaemonClient", targets: ["DaemonClient"]),
     .library(name: "WorkflowDatabase", targets: ["WorkflowDatabase"]),
   ],
   dependencies: [
@@ -15,6 +17,15 @@ let package = Package(
     .package(url: "https://github.com/pointfreeco/swift-custom-dump.git", exact: "1.5.0"),
   ],
   targets: [
+    .target(name: "ClientProtocol"),
+    .testTarget(
+      name: "ClientProtocolTests",
+      dependencies: [
+        "ClientProtocol",
+        .product(name: "CustomDump", package: "swift-custom-dump"),
+      ]
+    ),
+
     .target(
       name: "Core",
       dependencies: [
@@ -27,6 +38,21 @@ let package = Package(
         "Core",
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "CustomDump", package: "swift-custom-dump"),
+      ]
+    ),
+
+    .target(
+      name: "DaemonClient",
+      dependencies: [
+        "ClientProtocol",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]
+    ),
+    .testTarget(
+      name: "DaemonClientTests",
+      dependencies: [
+        "DaemonClient",
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
       ]
     ),
 

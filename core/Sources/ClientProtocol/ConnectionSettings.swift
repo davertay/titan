@@ -1,0 +1,48 @@
+import Foundation
+
+/// Where the daemon listens and the token it expects. The daemon and its clients read the same settings.
+public struct ConnectionSettings: Hashable, Sendable {
+  public static let portVariable = "TITAN_PORT"
+  public static let tokenVariable = "TITAN_CLIENT_TOKEN"
+  public static let defaultPort = 8482
+  /// The WebSocket path for clients.
+  public static let clientPath = "/client"
+
+  public var port: Int
+  public var token: ClientToken
+
+  public init(port: Int = Self.defaultPort, token: ClientToken) {
+    self.port = port
+    self.token = token
+  }
+
+  public init(environment: [String: String]) throws(ConnectionSettingsError) {
+    if let value = environment[Self.portVariable], !value.isEmpty {
+      guard let port = Int(value), (1...65535).contains(port) else { throw .invalidPort(value) }
+      self.port = port
+    } else {
+      self.port = Self.defaultPort
+    }
+
+    guard let value = environment[Self.tokenVariable], !value.isEmpty else { throw .missingToken }
+    guard let token = ClientToken(rawValue: value) else { throw .invalidToken }
+    self.token = token
+  }
+}
+
+public enum ConnectionSettingsError: Error, Hashable, LocalizedError {
+  case invalidPort(String)
+  case missingToken
+  case invalidToken
+
+  public var errorDescription: String? {
+    switch self {
+    case .invalidPort(let value):
+      "\(ConnectionSettings.portVariable) must be a port number from 1 to 65535, but it is \"\(value)\"."
+    case .missingToken:
+      "\(ConnectionSettings.tokenVariable) is not set. Set it to the same token for the daemon and its clients."
+    case .invalidToken:
+      "\(ConnectionSettings.tokenVariable) can contain only ASCII letters, digits and punctuation, with no spaces."
+    }
+  }
+}
