@@ -4,6 +4,7 @@ import Foundation
 import Observation
 import SQLiteData
 import Testing
+import WindowData
 import WorkflowCard
 import WorkflowDatabase
 
@@ -127,6 +128,19 @@ extension BaseSuite {
         try database.write { try Workflow.find(UUID(-1)).delete().execute($0) }
       }
       #expect(removed == nil)
+    }
+
+    @Test
+    func newWorkflowButtonOpensSeparateDrafts() {
+      let model = withDependencies {
+        $0.uuid = .incrementing
+      } operation: {
+        WorkflowDashboardModel()
+      }
+      var opened: [NewWorkflowWindowData] = []
+      model.newWorkflowButtonTapped { opened.append($0) }
+      model.newWorkflowButtonTapped(kind: .bug) { opened.append($0) }
+      #expect(opened == [NewWorkflowWindowData(id: UUID(0)), NewWorkflowWindowData(id: UUID(1), kind: .bug)])
     }
 
     @Test

@@ -1,3 +1,4 @@
+import NewWorkflow
 import PreviewHarness
 import SwiftUI
 import WorkflowDesigner
@@ -28,5 +29,6 @@ public struct AppScene: Scene {
     }
 
     WorkflowDesignerScene()
+    NewWorkflowScene()
   }
 }

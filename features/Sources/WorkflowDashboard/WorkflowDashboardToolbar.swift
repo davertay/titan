@@ -23,11 +23,7 @@ struct WorkflowDashboardToolbar: ToolbarContent {
       .help("Filter workflows")
     }
     ToolbarItem {
-      Button("New Workflow", systemImage: "plus") {
-        model.newWorkflowButtonTapped()
-      }
-      .labelStyle(.titleAndIcon)
-      .help("Create a workflow")
+      NewWorkflowButton(model: model)
     }
   }
 }

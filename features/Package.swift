@@ -20,6 +20,7 @@ let package = Package(
       name: "App",
       dependencies: [
         "Design",
+        "NewWorkflow",
         "PreviewHarness",
         "WorkflowCard",
         "WorkflowDashboard",
@@ -43,12 +44,38 @@ let package = Package(
     ),
 
     .target(
-      name: "Design"
+      name: "Design",
+      dependencies: [
+        .product(name: "WorkflowDatabase", package: "core")
+      ]
     ),
     .testTarget(
       name: "DesignTests",
       dependencies: [
         "Design"
+      ]
+    ),
+
+    .target(
+      name: "NewWorkflow",
+      dependencies: [
+        "Design",
+        "WindowData",
+        .product(name: "WorkflowDatabase", package: "core"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
+      ]
+    ),
+    .testTarget(
+      name: "NewWorkflowTests",
+      dependencies: [
+        "NewWorkflow",
+        "WindowData",
+        .product(name: "WorkflowDatabase", package: "core"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "CustomDump", package: "swift-custom-dump"),
       ]
     ),
 
@@ -98,6 +125,7 @@ let package = Package(
       name: "WorkflowDashboard",
       dependencies: [
         "Design",
+        "WindowData",
         "WorkflowCard",
         .product(name: "WorkflowDatabase", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
@@ -107,6 +135,7 @@ let package = Package(
     .testTarget(
       name: "WorkflowDashboardTests",
       dependencies: [
+        "WindowData",
         "WorkflowCard",
         "WorkflowDashboard",
         .product(name: "WorkflowDatabase", package: "core"),
