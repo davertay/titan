@@ -5,7 +5,7 @@ import IssueReporting
 import Logging
 import NIOWebSocket
 
-/// Carries messages between one host's WebSocket and the session its token belongs to. Serve it with the session's logger as `Logger.current`.
+/// Carries messages between one host's WebSocket and the session its token belongs to.
 struct HostConnection: Sendable {
   let session: HostSession
   let token: HostToken
@@ -14,23 +14,25 @@ struct HostConnection: Sendable {
   let closeAfterTimeout: @Sendable () -> Void
 
   func serve(_ inbound: WebSocketInboundStream, _ outbound: WebSocketOutboundWriter) async throws {
-    var messages = inbound.messages(maxSize: maxMessageSize).makeAsyncIterator()
-    guard let first = try await messages.next() else { return }
+    try await withLogger(session.logger) { _ in
+      var messages = inbound.messages(maxSize: maxMessageSize).makeAsyncIterator()
+      guard let first = try await messages.next() else { return }
 
-    let (commands, continuation) = AsyncStream<DaemonMessage>.makeStream()
-    do throws(HostRefusal) {
-      guard case .register(let registration) = Self.decode(first) else { throw .notRegistered }
-      try await session.register(registration, commands: continuation)
-    } catch {
-      Logger.current.warning("Refused a host's connection", metadata: ["reason": "\(error.reason)"])
-      try await outbound.close(error.closeCode, reason: error.reason)
-      return
-    }
+      let (commands, continuation) = AsyncStream<DaemonMessage>.makeStream()
+      do throws(HostRefusal) {
+        guard case .register(let registration) = Self.decode(first) else { throw .notRegistered }
+        try await session.register(registration, commands: continuation)
+      } catch {
+        Logger.current.warning("Refused a host's connection", metadata: ["reason": "\(error.reason)"])
+        try await outbound.close(error.closeCode, reason: error.reason)
+        return
+      }
 
-    await withTaskGroup { group in
-      group.addTask { await send(commands, to: outbound) }
-      await receive(&messages, outbound)
-      group.cancelAll()
+      await withTaskGroup { group in
+        group.addTask { await send(commands, to: outbound) }
+        await receive(&messages, outbound)
+        group.cancelAll()
+      }
     }
   }
 
