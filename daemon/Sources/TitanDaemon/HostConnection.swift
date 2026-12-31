@@ -1,35 +1,38 @@
 import Foundation
 import HostProtocol
 import HummingbirdWebSocket
+import IssueReporting
 import Logging
 import NIOWebSocket
 
 /// Carries messages between one host's WebSocket and the session its token belongs to.
 struct HostConnection: Sendable {
   let session: HostSession
+  let token: HostToken
   let maxMessageSize: Int
-  let logger: Logger
   /// Drops the connection if the host doesn't answer a close in time.
   let closeAfterTimeout: @Sendable () -> Void
 
   func serve(_ inbound: WebSocketInboundStream, _ outbound: WebSocketOutboundWriter) async throws {
-    var messages = inbound.messages(maxSize: maxMessageSize).makeAsyncIterator()
-    guard let first = try await messages.next() else { return }
+    try await withLogger(session.logger) { _ in
+      var messages = inbound.messages(maxSize: maxMessageSize).makeAsyncIterator()
+      guard let first = try await messages.next() else { return }
 
-    let (commands, continuation) = AsyncStream<DaemonMessage>.makeStream()
-    do throws(HostRefusal) {
-      guard case .register(let registration) = Self.decode(first) else { throw .notRegistered }
-      try await session.register(registration, commands: continuation)
-    } catch {
-      logger.warning("Refused a host's connection", metadata: ["session": "\(session.id)", "reason": "\(error.reason)"])
-      try await outbound.close(error.closeCode, reason: error.reason)
-      return
-    }
+      let (commands, continuation) = AsyncStream<DaemonMessage>.makeStream()
+      do throws(HostRefusal) {
+        guard case .register(let registration) = Self.decode(first) else { throw .notRegistered }
+        try await session.register(registration, commands: continuation)
+      } catch {
+        Logger.current.warning("Refused a host's connection", metadata: ["reason": "\(error.reason)"])
+        try await outbound.close(error.closeCode, reason: error.reason)
+        return
+      }
 
-    await withTaskGroup { group in
-      group.addTask { await send(commands, to: outbound) }
-      await receive(&messages, outbound)
-      group.cancelAll()
+      await withTaskGroup { group in
+        group.addTask { await send(commands, to: outbound) }
+        await receive(&messages, outbound)
+        group.cancelAll()
+      }
     }
   }
 
@@ -37,7 +40,10 @@ struct HostConnection: Sendable {
   private func send(_ commands: AsyncStream<DaemonMessage>, to outbound: WebSocketOutboundWriter) async {
     // Sending fails only once the connection is ending, which also ends `receive`.
     for await command in commands {
-      guard let data = try? JSONEncoder().encode(command) else { continue }
+      guard let data = try? JSONEncoder().encode(command) else {
+        reportIssue("Couldn't encode a command for a host.")
+        continue
+      }
       try? await outbound.write(.text(String(decoding: data, as: UTF8.self)))
     }
     closeAfterTimeout()
@@ -50,15 +56,32 @@ struct HostConnection: Sendable {
       while let message = try await messages.next() {
         guard let message = Self.decode(message) else {
           let reason = "The host sent a malformed message."
+          Logger.current.warning("Closing a host's connection", metadata: ["reason": "\(reason)"])
           try? await outbound.close(.dataInconsistentWithMessage, reason: reason)
           return await session.end(reason: reason)
         }
-        await session.receive(message)
+        if case .diagnostic(let diagnostic) = message {
+          report(diagnostic)
+        } else {
+          await session.receive(message)
+        }
       }
       await session.connectionLost(reason: "The host's connection closed.")
     } catch {
       await session.connectionLost(reason: "The host's connection failed: \(error)")
     }
+  }
+
+  /// Reports the host's diagnostic as the daemon's own. The library takes only locations in Swift source, so the text has the host's.
+  private func report(_ diagnostic: HostMessage.Diagnostic) {
+    let line = diagnostic.line.map { ":\($0)" } ?? ""
+    let location = diagnostic.file.map { " at \($0)\(line)" } ?? ""
+    let severity: IssueSeverity =
+      switch diagnostic.severity {
+      case .warning: .warning
+      case .error, .unknown: .error
+      }
+    reportIssue(token.redacted(in: "Host diagnostic\(location): \(diagnostic.message)"), severity: severity)
   }
 
   private static func decode(_ message: WebSocketMessage) -> HostMessage? {

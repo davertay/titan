@@ -3,7 +3,7 @@ import Logging
 
 /// Starts a host that dials back to the daemon and registers with these credentials.
 protocol HostProvisioning: Sendable {
-  /// Returns without waiting for the host to register.
+  /// Returns without waiting for the host to register. `Logger.current` carries the session ID.
   func launch(_ credentials: HostCredentials) async throws -> any RunningHost
 }
 
@@ -34,7 +34,9 @@ struct HostSessionLauncher: AgentSessionLaunching {
     tokens.add(credentials.token, for: session)
     do {
       try await onCreate(session)
-      try await session.start { [provisioner] in try await provisioner.launch(credentials) }
+      try await withLogger(session.logger) { _ in
+        try await session.start { [provisioner] in try await provisioner.launch(credentials) }
+      }
     } catch let error as CancellationError {
       await session.end(reason: "The start was cancelled.")
       await session.waitUntilEnded()

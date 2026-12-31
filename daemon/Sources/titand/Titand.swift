@@ -23,6 +23,7 @@ struct Titand: AsyncParsableCommand {
   var generateToken = false
 
   func run() async throws {
+    DaemonLog.bootstrap()
     let environment = ProcessInfo.processInfo.environment
     let settings = try ConnectionSettings.forDaemon(environment: environment, generateToken: generateToken)
     let logger = Logger(label: "titand")

@@ -29,8 +29,7 @@ public struct Daemon: Service {
       let provisioner = LocalProcessProvisioner(
         executable: try HostExecutable(environment: environment, daemon: Bundle.main.executableURL),
         environment: environment,
-        port: port,
-        logger: logger
+        port: port
       )
       launcher = HostSessionLauncher(tokens: hostTokens, provisioner: provisioner, logger: logger)
     } catch {

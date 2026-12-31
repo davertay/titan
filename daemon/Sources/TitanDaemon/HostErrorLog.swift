@@ -38,7 +38,7 @@ final class HostErrorLog: Sendable {
         pending = Data()
       } else if rest.count >= Self.maxLineLength {
         // Redact first: the end of a whole token can also be the start of another.
-        let redacted = redact(rest)
+        let redacted = token.redacted(in: rest)
         let held = lengthOfTokenStart(endingIn: redacted)
         log(redacted.dropLast(held))
         pending = Data(redacted.suffix(held))
@@ -48,15 +48,6 @@ final class HostErrorLog: Sendable {
     }
   }
 
-  private func redact(_ line: Data) -> Data {
-    let token = Data(token.rawValue.utf8)
-    var line = line
-    while let range = line.range(of: token) {
-      line.replaceSubrange(range, with: Data("<token>".utf8))
-    }
-    return line
-  }
-
   /// The length of the longest incomplete token that `text` ends with.
   private func lengthOfTokenStart(endingIn text: Data) -> Int {
     let token = token.rawValue.utf8
@@ -64,7 +55,7 @@ final class HostErrorLog: Sendable {
   }
 
   private func log(_ line: Data) {
-    let text = String(decoding: redact(line), as: UTF8.self)
+    let text = String(decoding: token.redacted(in: line), as: UTF8.self)
       .trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return }
     logger.info("Host stderr: \(text)")

@@ -58,8 +58,8 @@ struct ConnectionServer: Service {
       return .dontUpgrade
     case .client:
       return upgrade(channel, for: .client) { inbound, outbound in try await serveClient(inbound, outbound) }
-    case .host(let session):
-      let connection = HostConnection(session: session, maxMessageSize: Self.maxMessageSize, logger: logger) { closeAfterTimeout(channel) }
+    case .host(let session, let token):
+      let connection = HostConnection(session: session, token: token, maxMessageSize: Self.maxMessageSize) { closeAfterTimeout(channel) }
       return upgrade(channel, for: .host) { inbound, outbound in try await connection.serve(inbound, outbound) }
     }
   }
@@ -123,16 +123,18 @@ struct ConnectionServer: Service {
 
   private enum Access {
     case client
-    case host(HostSession)
+    case host(HostSession, HostToken)
     case refused(HTTPResponse.Status)
   }
 
   private func access(for request: HTTPRequest) -> Access {
     guard let peer = Self.peer(for: request) else { return .refused(.notFound) }
-    guard let token = Self.bearerToken(in: request) else { return .refused(.unauthorized) }
+    guard let bearerToken = Self.bearerToken(in: request) else { return .refused(.unauthorized) }
     switch peer {
-    case .client: return clientAuthorizer.isAuthorized(token) ? .client : .refused(.unauthorized)
-    case .host: return hostTokens.session(for: token).map(Access.host) ?? .refused(.unauthorized)
+    case .client: return clientAuthorizer.isAuthorized(bearerToken) ? .client : .refused(.unauthorized)
+    case .host:
+      guard let token = HostToken(rawValue: bearerToken), let session = hostTokens.session(for: token) else { return .refused(.unauthorized) }
+      return .host(session, token)
     }
   }
 

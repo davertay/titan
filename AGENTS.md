@@ -48,6 +48,8 @@ Tests must never use the real client token file: pass a `ClientTokenFile` in a t
 
 **Host protocol**: The daemon and the TypeScript Harness Host exchange the messages defined in `protocol/host-protocol.schema.json`. Read `protocol/README.md` for the message rules before changing it.
 
+**Logging**: Call `reportIssue` for programming errors and unrecoverable states, log everything else.
+
 ## Screenshots
 
 Use `make screenshot` to check UI changes visually. See `features/AGENTS.md` for opening a single screen.
