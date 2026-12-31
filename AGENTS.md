@@ -48,9 +48,9 @@ logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 
 The daemon and the TypeScript Harness Host exchange the messages defined in `protocol/host-protocol.schema.json`. Read `protocol/README.md` for the message rules before changing it.
 
-After changing the schema, run `make protocol` and commit the result. It runs `scripts/generate-host-protocol.py`, which writes `core/Sources/HostProtocol/Generated/HostProtocol.swift`. Never edit that file by hand. The rest of the `HostProtocol` library in `core/` is handwritten.
+After changing the schema, run `make protocol` and commit the result. It runs `scripts/generate-host-protocol.py`, which writes `core/Sources/HostProtocol/Generated/HostProtocol.swift` and `host/src/generated/host-protocol.ts`. Never edit those files by hand. The rest of the `HostProtocol` library in `core/` is handwritten, and so are the decoding helpers in `host/src/json-coding.ts` that the generated TypeScript imports.
 
-Give every new message, command and event type an example in `protocol/examples/known/`. The tests pick up new files automatically.
+Give every new message, command and event type an example in `protocol/examples/known/`. The Swift and TypeScript tests pick up new files automatically.
 
 ## Screenshots
 

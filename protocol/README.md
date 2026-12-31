@@ -13,7 +13,12 @@ After changing the schema, run this from the root folder and commit the result:
 make protocol
 ```
 
-It writes `core/Sources/HostProtocol/Generated/HostProtocol.swift`. The generator needs only `python3`. It supports the schema shapes it needs and stops with an error, naming the definition, on anything else.
+It writes both languages from the one schema:
+
+- `core/Sources/HostProtocol/Generated/HostProtocol.swift`
+- `host/src/generated/host-protocol.ts`
+
+The generator needs only `python3`. It supports the schema shapes it needs and stops with an error, naming the definition, on anything else.
 
 ## Messages
 
@@ -53,6 +58,9 @@ There is one union per direction, tagged by `type`: `DaemonMessage` (daemon to h
 - Extra fields on a known type are ignored.
 - A missing or mistyped required field is an error, and so is a missing or non-string `type`.
 - Empty optional fields are left out, never sent as `null`.
+- Integers must stay within ±(2^53 − 1), the largest a JavaScript number holds exactly. TypeScript rejects anything larger.
+
+In TypeScript, call `decodeHostMessage` or `decodeDaemonMessage` with the result of `JSON.parse`. An unknown `type` becomes `{ type: "unknown", raw }`, where `raw` is the original JSON. A failure throws a `DecodingError` whose `path` names the bad field, such as `event.text`.
 
 ## Raising the version
 

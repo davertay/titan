@@ -13,9 +13,12 @@ sys.modules["generator"] = generator
 spec.loader.exec_module(generator)
 
 
-def generate(definitions, **extra):
-    protocol = generator.Reader({"$defs": definitions, **extra}).read()
-    return generator.SwiftWriter(protocol).write()
+def generate(definitions, writer=generator.SwiftWriter):
+    return writer(generator.Reader({"$defs": definitions}).read()).write()
+
+
+def generate_typescript(definitions):
+    return generate(definitions, generator.TypeScriptWriter)
 
 
 def record(schema, required=()):
@@ -55,6 +58,54 @@ class SupportedShapes(unittest.TestCase):
         self.assertIn("init(value: String? = nil)", output)
         self.assertIn("container.decodeIfPresent(String.self, forKey: .value)", output)
         self.assertIn("container.encodeIfPresent(self.value, forKey: .value)", output)
+
+
+class TypeScriptShapes(unittest.TestCase):
+    def test_field_types(self):
+        thing = {"$ref": "#/$defs/Thing"}
+        cases = [
+            ({"type": "string"}, "string", "coding.string", "value.value"),
+            ({"type": "integer"}, "number", "coding.integer", "value.value"),
+            ({"type": "number"}, "number", "coding.number", "value.value"),
+            ({"type": "boolean"}, "boolean", "coding.boolean", "value.value"),
+            ({}, "JSONValue", "coding.any", "value.value"),
+            (thing, "Thing", "decodeThing", "encodeThing(value.value)"),
+            ({"type": "array", "items": {"type": "string"}}, "string[]", "coding.array(coding.string)", "value.value"),
+            (
+                {"type": "array", "items": thing},
+                "Thing[]",
+                "coding.array(decodeThing)",
+                "value.value.map((item) => encodeThing(item))",
+            ),
+            (
+                {"type": "object", "additionalProperties": thing},
+                "{ [key: string]: Thing }",
+                "coding.map(decodeThing)",
+                "coding.encodeMap(value.value, (item) => encodeThing(item))",
+            ),
+        ]
+        for schema, kind, decoder, encoded in cases:
+            with self.subTest(kind=kind, decoder=decoder):
+                output = generate_typescript({"Thing": {"type": "string"}, "Example": record(schema, ["value"])})
+                self.assertIn(f"  value: {kind};\n", output)
+                self.assertIn(f'value: coding.required(object, "value", {decoder}, path)', output)
+                self.assertIn(f"return {{ value: {encoded} }};", output)
+
+    def test_optional_field_is_left_out_when_empty(self):
+        output = generate_typescript({"Example": record({"type": "string"})})
+        self.assertIn("  value?: string;\n", output)
+        self.assertIn('...coding.optional(object, "value", coding.string, path)', output)
+        self.assertIn('...coding.encodeOptional("value", value.value, (field) => field)', output)
+
+    def test_field_name_that_is_not_an_identifier(self):
+        schema = {"type": "object", "properties": {"a-b": {"type": "string"}}, "required": ["a-b"]}
+        output = generate_typescript({"Example": schema})
+        self.assertIn('  "a-b": string;\n', output)
+        self.assertIn('return { "a-b": value["a-b"] };', output)
+
+    def test_variant_type_cannot_share_a_definition_name(self):
+        with self.assertRaisesRegex(generator.SchemaError, "'ExampleThing'"):
+            generate_typescript({"Example": {"oneOf": [variant("thing")]}, "ExampleThing": {"type": "string"}})
 
 
 class UnsupportedShapes(unittest.TestCase):
