@@ -37,17 +37,35 @@ Titan is a macOS desktop app and a daemon. The app is a thin Xcode target that c
 depend on. All logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 
 `titan/`    - root level wrapper
-`core/`     - domain library, no UI
-`daemon/`   - Swift side of the host protocol
+`core/`     - domain library, no UI, and what the app and daemon share
+`daemon/`   - the daemon, its command-line client, and the Swift side of the host protocol
 `features/` - main app scene and feature modules
 `host/`     - TypeScript project for the Harness Host, run with Bun
 `protocol/` - JSON Schema and example messages for the host protocol
+
+## Daemon
+
+`titand` runs in the foreground and serves a WebSocket for clients on `127.0.0.1`. `titanctl status` prints its version, PID and uptime.
+
+```bash
+cd daemon
+export TITAN_CLIENT_TOKEN=dev  # Required, and the same for both programs
+swift run titand               # Listens on TITAN_PORT, default 8482
+swift run titanctl status      # In another terminal
+```
+
+- `ClientProtocol` (`core/`): the messages between clients and the daemon, and the settings both read from the environment.
+- `DaemonClient` (`core/`): connects to the daemon and sends queries. `titanctl` uses it, and the app will too.
+- `TitanDaemon` (`daemon/`): the daemon's logic. `Daemon` is the one place that picks implementations. Services take what they need through their initializers, as a role from `Roles.swift`.
+- `titand` and `titanctl` (`daemon/`): thin executables.
+
+`core/` must not gain external dependencies for the daemon's sake: the app should never resolve Hummingbird or SwiftNIO. Never log or print a token.
 
 ## Key Patterns
 
 **Standalone modules**: One module per major feature in `features/`. A parent feature may import a child feature it composes, one way only (`WorkflowDashboard` imports `WorkflowCard`). Sibling features never import each other, and `App` does the top-level wiring. `PreviewHarness` is not a feature: it holds the support code for `make screenshot`.
 
-**Dependency injection via [swift-dependencies](https://github.com/pointfreeco/swift-dependencies)**: Calendar, current date (`date.now`), and UUID generation are injected via `@Dependency`. Override these in tests using `withDependencies { ... }`.
+**Dependency injection via [swift-dependencies](https://github.com/pointfreeco/swift-dependencies)**: Calendar, current date (`date.now`), clocks, and UUID generation are injected via `@Dependency`. Override these in tests using `withDependencies { ... }`.
 
 **Testing framework**: Uses Swift Testing (`@Test`, `@Suite` macros), not XCTest
 
