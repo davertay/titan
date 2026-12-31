@@ -59,8 +59,10 @@ struct ConnectionServer: Service {
     case .client:
       return upgrade(channel, for: .client) { inbound, outbound in try await serveClient(inbound, outbound) }
     case .host(let session):
-      let connection = HostConnection(session: session, maxMessageSize: Self.maxMessageSize, logger: logger) { closeAfterTimeout(channel) }
-      return upgrade(channel, for: .host) { inbound, outbound in try await connection.serve(inbound, outbound) }
+      let connection = HostConnection(session: session, maxMessageSize: Self.maxMessageSize) { closeAfterTimeout(channel) }
+      return upgrade(channel, for: .host) { inbound, outbound in
+        try await withLogger(session.logger) { _ in try await connection.serve(inbound, outbound) }
+      }
     }
   }
 

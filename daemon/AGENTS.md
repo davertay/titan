@@ -15,3 +15,15 @@ swift run titanctl prompt "hi"     # Add --session <id> to continue a session
 
 Hosts get the daemon's environment without any `TITAN_` variable, plus their own `TITAN_HOST_TOKEN`.
 
+## Log
+
+`titand` logs to stderr and, on macOS, also to the unified log. Use the full path, because `log` is a builtin in zsh:
+
+```bash
+/usr/bin/log show --last 10m --predicate 'subsystem == "com.handinclaw.titan.daemon"'
+/usr/bin/log stream --predicate 'subsystem == "com.handinclaw.titan.daemon"'
+```
+
+The unified log cuts entries off after about 1 KB, but stderr has the full line. Text in it is public and saved to disk, so never log a token or prompt text.
+
+Inside a session's launch and its host connection, log to `Logger.current`, which carries the session ID. Detached tasks and code outside any task don't inherit it, so pass them a logger.

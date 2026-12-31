@@ -126,6 +126,21 @@ struct RoundTripTests {
     #expect(line.contains(/"session": [0-9A-F-]{36}/))
   }
 
+  @Test
+  func hostThatCannotConnectLeavesReasonInDaemonLog() async throws {
+    // Port 1 is reserved, so nothing listens on it.
+    let script = try HostScript(#"exec '\#(compiledHost().path)' --daemon ws://127.0.0.1:1/host "$3" "$4" "$5" "$6""#)
+    let log = LogRecorder()
+    let environment = ["TITAN_HOST_EXECUTABLE": script.url.path]
+    try await withDaemon(environment: environment, logger: log.logger) { port in
+      let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+      await #expect(throws: DaemonClientError.self) { try await client.startSession() }
+      try await log.waitFor("can't reach the daemon")
+    }
+    #expect(log.text.contains(/Host stderr: .*can't reach the daemon.*"session": [0-9A-F-]{36}/))
+    #expect(log.warnings.contains { $0.contains("The host exited with code 1.") })
+  }
+
   /// Returns the code of the error that ends the reply, or `nil` if it ends in another way.
   private func failure(of reply: some AsyncSequence<String, any Error>, onText: () -> Void = {}) async -> ErrorCode? {
     do {

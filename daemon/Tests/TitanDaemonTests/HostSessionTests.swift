@@ -123,7 +123,7 @@ struct HostSessionTests {
       try await host.send(message)
       let refusal = HostRefusal.notRegistered
       #expect(try await host.closure() == .init(code: 1007, reason: refusal.reason))
-      #expect(hosts.log.text.contains(refusal.reason))
+      #expect(hosts.log.warnings.contains { $0.contains(refusal.reason) && $0.contains(credentials.sessionID) })
       starting.cancel()
     }
   }
@@ -318,6 +318,9 @@ struct HostSessionTests {
       try await hosts.waitForNoConnections()
       try await hosts.log.waitFor("Host exited")
       try await hosts.expectCleanEnd(credentials, reason: reason)
+      #expect(hosts.log.warnings.count == 1)
+      #expect(hosts.log.warnings.first?.contains("Host exited") == true)
+      #expect(hosts.log.warnings.first?.contains(session.id) == true)
     }
   }
 
@@ -347,6 +350,10 @@ struct HostSessionTests {
       #expect(try await host.closure() == .init(code: 1007, reason: reason))
       await session.waitUntilEnded()
       await #expect(throws: AgentSessionError.ended(reason: reason)) { try await session.send("hi") }
+      try await hosts.log.waitFor("Host exited")
+      #expect(hosts.log.warnings.count == 1)
+      #expect(hosts.log.warnings.first?.contains(reason) == true)
+      #expect(hosts.log.warnings.first?.contains(session.id) == true)
     }
   }
 
@@ -363,6 +370,8 @@ struct HostSessionTests {
       #expect(hosts.provisioner.process(for: session.id)?.isRunning == false)
       #expect(try await host.closure().code == 1000)
       #expect(await hosts.accepts(token) == false)
+      try await hosts.log.waitFor("Host exited")
+      #expect(hosts.log.warnings == [])
     }
   }
 

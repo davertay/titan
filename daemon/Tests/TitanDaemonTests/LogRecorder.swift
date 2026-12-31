@@ -7,6 +7,9 @@ final class LogRecorder: Sendable {
 
   var text: String { lines.withLock { $0.joined(separator: "\n") } }
 
+  /// The lines at `warning` or above.
+  var warnings: [String] { lines.withLock { $0.filter { ["warning ", "error ", "critical "].contains(where: $0.hasPrefix) } } }
+
   var logger: Logger {
     Logger(label: "test") { _ in Handler(recorder: self) }
   }

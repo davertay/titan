@@ -1,5 +1,6 @@
 import Dependencies
 import Foundation
+import Logging
 import Testing
 
 @testable import TitanDaemon
@@ -109,7 +110,7 @@ struct LocalProcessProvisionerTests {
     await stopping.value
     #expect(await host.waitUntilExit() == .killed(signal: SIGKILL))
     #expect(!processExists(pid))
-    #expect(log.text.contains("Killing a host that ignored SIGTERM"))
+    #expect(log.text.contains(/warning Killing a host that ignored SIGTERM.*"session": s1/))
   }
 
   @Test
@@ -146,7 +147,9 @@ struct LocalProcessProvisionerTests {
   @discardableResult
   private func launch(_ body: String, environment: [String: String] = ["PATH": "/usr/bin:/bin"]) async throws -> any RunningHost {
     let script = try HostScript(body)
-    let host = try await provisioner(script, environment: environment).launch(credentials)
+    var logger = log.logger
+    logger[metadataKey: "session"] = "\(credentials.sessionID)"
+    let host = try await withLogger(logger) { _ in try await provisioner(script, environment: environment).launch(credentials) }
     // The shell opens the script only once it runs, so keep the file until the host is gone.
     Task {
       _ = await host.waitUntilExit()
@@ -164,8 +167,7 @@ struct LocalProcessProvisionerTests {
       LocalProcessProvisioner(
         executable: try HostExecutable(environment: ["TITAN_HOST_EXECUTABLE": script.url.path], daemon: nil),
         environment: environment,
-        port: port,
-        logger: log.logger
+        port: port
       )
     }
   }

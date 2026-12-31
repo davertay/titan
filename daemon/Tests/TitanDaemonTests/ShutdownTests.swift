@@ -33,6 +33,11 @@ struct ShutdownTests {
 
     #expect(await titand.exitStatus() == 0)
     #expect(hosts.filter(processExists) == [])
+    let log = titand.output().stderr.split(separator: "\n")
+    #expect(log.filter { $0.contains(" warning ") } == [])
+    for id in sessionIDs {
+      #expect(log.contains { $0.contains("Session ended") && $0.contains("session=\(id)") })
+    }
   }
 
   @Test
@@ -66,6 +71,8 @@ struct ShutdownTests {
       }
     }
     try await shuttingDown.value
+    let killings = log.text.matches(of: /Killing a host.*"session": ([0-9A-F-]{36})/).map(\.1)
+    #expect(Set(killings).count == 3)
     let hosts = launchedHosts(in: log)
     #expect(hosts.count == 3)
     #expect(hosts.filter(processExists) == [])

@@ -4,11 +4,10 @@ import HummingbirdWebSocket
 import Logging
 import NIOWebSocket
 
-/// Carries messages between one host's WebSocket and the session its token belongs to.
+/// Carries messages between one host's WebSocket and the session its token belongs to. Serve it with the session's logger as `Logger.current`.
 struct HostConnection: Sendable {
   let session: HostSession
   let maxMessageSize: Int
-  let logger: Logger
   /// Drops the connection if the host doesn't answer a close in time.
   let closeAfterTimeout: @Sendable () -> Void
 
@@ -21,7 +20,7 @@ struct HostConnection: Sendable {
       guard case .register(let registration) = Self.decode(first) else { throw .notRegistered }
       try await session.register(registration, commands: continuation)
     } catch {
-      logger.warning("Refused a host's connection", metadata: ["session": "\(session.id)", "reason": "\(error.reason)"])
+      Logger.current.warning("Refused a host's connection", metadata: ["reason": "\(error.reason)"])
       try await outbound.close(error.closeCode, reason: error.reason)
       return
     }
@@ -50,6 +49,7 @@ struct HostConnection: Sendable {
       while let message = try await messages.next() {
         guard let message = Self.decode(message) else {
           let reason = "The host sent a malformed message."
+          Logger.current.warning("Closing a host's connection", metadata: ["reason": "\(reason)"])
           try? await outbound.close(.dataInconsistentWithMessage, reason: reason)
           return await session.end(reason: reason)
         }
