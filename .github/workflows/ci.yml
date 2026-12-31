@@ -14,6 +14,9 @@ jobs:
       # default, which moves over time. `swift format` ships with it too.
       - name: Select Xcode
         run: sudo xcodes select "$(cat .xcode-version)"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: host/package.json
       - name: Formatter version
         run: swift format --version
       - name: Lint

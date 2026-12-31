@@ -72,12 +72,14 @@ describe("unknown types", () => {
 });
 
 test("unknown enum values are kept", () => {
-  expect(decodeHostMessage(example("unknown", "host-to-daemon", "event-turn-end-reason.json"))).toStrictEqual({
-    type: "event",
-    seq: 8,
-    commandId: "c9",
-    event: { type: "turnEnd", reason: "cancelled" },
-  });
+  expect(decodeHostMessage(example("unknown", "host-to-daemon", "event-turn-end-reason.json"))).toStrictEqual(
+    {
+      type: "event",
+      seq: 8,
+      commandId: "c9",
+      event: { type: "turnEnd", reason: "cancelled" },
+    },
+  );
   expect(decodeHostMessage(example("unknown", "host-to-daemon", "event-error-code.json"))).toStrictEqual({
     type: "event",
     seq: 9,

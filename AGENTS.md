@@ -17,7 +17,7 @@ make screenshot   # Launch the app and save a PNG of its window
 
 Run `make format` before committing, and `make lint` to check.
 
-`make test` and `make test-host` need Bun: `brew install bun`.
+`make test`, `make test-host`, `make lint` and `make format` need Bun: `brew install bun`.
 
 To run a single test, use `swift test` with a filter from within the package folders:
 

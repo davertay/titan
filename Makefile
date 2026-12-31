@@ -38,9 +38,11 @@ lint:
 	./scripts/lint.sh lint
 	./scripts/lint-comments.py
 	./scripts/generate-host-protocol.py --check
+	cd host && bun install --frozen-lockfile && bun run lint
 
 format:
 	./scripts/lint.sh format
+	cd host && bun install --frozen-lockfile && bun run format
 
 protocol:
 	./scripts/generate-host-protocol.py
