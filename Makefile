@@ -1,16 +1,17 @@
-.PHONY: help check check-all check-tools build test test-core test-daemon test-features test-scripts test-host lint format protocol screenshot
+.PHONY: help check check-all check-tools build build-host test test-core test-daemon test-features test-scripts test-host lint format protocol screenshot
 
 help:
 	@echo "make check - run the quick checks: lint, scripts and host"
 	@echo "make check-all - run every check, including the Swift tests and app build"
 	@echo "make check-tools - check that installed tools match the pinned versions"
-	@echo "make build - build the entire project"
+	@echo "make build - build the Xcode app"
+	@echo "make build-host - compile the Harness Host to host/dist/harness-host"
 	@echo "make test - run all tests"
 	@echo "make test-core - test the core package"
 	@echo "make test-daemon - test the daemon package"
 	@echo "make test-features - test the features package"
 	@echo "make test-scripts - test the host protocol generator"
-	@echo "make test-host - type check and test the host project"
+	@echo "make test-host - type check, compile and test the host project"
 	@echo "make lint - check formatting, comments and the host protocol"
 	@echo "make format - fix formatting in place"
 	@echo "make protocol - regenerate the host protocol types from the schema"
@@ -31,6 +32,9 @@ build:
 		-skipMacroValidation \
 		CODE_SIGNING_ALLOWED=NO
 
+build-host: check-tools
+	cd host && bun install --frozen-lockfile && bun run build
+
 test: test-core test-daemon test-features test-scripts test-host
 
 test-core:
@@ -45,8 +49,8 @@ test-features:
 test-scripts:
 	./scripts/test-generate-host-protocol.py
 
-test-host: check-tools
-	cd host && bun install --frozen-lockfile && bun run typecheck && bun test
+test-host: build-host
+	cd host && bun run typecheck && bun test
 
 lint: check-tools
 	./scripts/lint.sh lint

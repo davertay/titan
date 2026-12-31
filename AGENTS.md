@@ -8,11 +8,12 @@ Use the Makefile in the root folder.
 make check        # Run the quick checks: lint, scripts and host
 make check-all    # Run every check, including the Swift tests and app build
 make check-tools  # Check that installed tools match the pinned versions
-make build        # Build the entire project
+make build        # Build the Xcode app
+make build-host   # Compile the Harness Host to host/dist/harness-host
 make test         # Run all tests
 make test-daemon  # Test the daemon package
 make test-scripts # Test the host protocol generator
-make test-host    # Type check and test the host project
+make test-host    # Type check, compile and test the host project
 make lint         # Check formatting, comments and the host protocol
 make format       # Fix formatting
 make protocol     # Regenerate the host protocol types from the schema
@@ -21,7 +22,7 @@ make screenshot   # Launch the app and save a PNG of its window
 
 Run `make format` before committing, and `make check` before pushing.
 
-`make check`, `make check-all`, `make test`, `make test-host`, `make lint` and `make format` need Bun: `brew install bun`. They fail if its version differs from `packageManager` in `host/package.json`. When upgrading, change `@types/bun` to match.
+`make check`, `make check-all`, `make build-host`, `make test`, `make test-host`, `make lint` and `make format` need Bun: `brew install bun`. They fail if its version differs from `packageManager` in `host/package.json`. When upgrading, change `@types/bun` to match.
 
 To run a single test, use `swift test` with a filter from within the package folders:
 
@@ -39,7 +40,7 @@ The Xcode project only contains the thin app wrapper.
 `core/`     - domain library, no UI, and what the app and daemon share
 `daemon/`   - the daemon, its command-line client, and the Swift side of the host protocol
 `features/` - main app scene and feature modules
-`host/`     - TypeScript project for the Harness Host, run with Bun
+`host/`     - TypeScript project for the Harness Host, compiled with Bun
 `protocol/` - JSON Schema and example messages for the host protocol
 
 ## Daemon
@@ -57,6 +58,23 @@ swift run titanctl status          # In another terminal
 `core/` must not gain external dependencies for the daemon's sake: the app should never resolve Hummingbird or SwiftNIO. Never log or print a token.
 
 Client and host tokens are separate, and neither works on the other's path. A host runs an agent with shell tools, so never put the client token in its environment.
+
+## Harness Host
+
+`harness-host` runs one agent session. It dials out to the daemon, registers, takes commands and streams events back. It contains no workflow logic, and exits when its connection closes.
+
+```bash
+make build-host
+TITAN_HOST_TOKEN=… host/dist/harness-host --daemon ws://127.0.0.1:8482/host --session s1 --driver echo
+```
+
+All three arguments are required, and `--daemon` is the full URL including the path. The token comes only from `TITAN_HOST_TOKEN`.
+
+A driver runs the agent behind the `Driver` interface in `host/src/driver.ts`. The host assigns `seq` and `commandId` and sends each command's final event, so drivers never do. The `echo` driver streams the prompt back, for tests.
+
+The host removes the token from `process.env`, but `Bun.spawn` ignores that by default. Pass `env: process.env` when starting any child process, or it inherits the token.
+
+`make test-host` tests the compiled executable against a stub daemon. Running `bun test` directly tests whatever was last built.
 
 ## Key Patterns
 
