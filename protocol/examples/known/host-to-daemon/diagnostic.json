@@ -1,0 +1,7 @@
+{
+  "type": "diagnostic",
+  "severity": "error",
+  "message": "The session is in an impossible state",
+  "file": "src/session.ts",
+  "line": 42
+}

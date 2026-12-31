@@ -44,3 +44,15 @@ test("an unexpected diagnostic fails only the test that caused it", async () => 
   expect(output).toContain("(fail) culprit");
   expect(output).toMatch(/\b2 pass\n\s*1 fail\n/);
 });
+
+test("a failed send causes no other diagnostic and doesn't throw", async () => {
+  const run = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures/failing-send.ts")], {
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+
+  expect(await run.stderr.text()).toMatch(
+    /^harness-host: error at \S+: first\nharness-host: error at \S+: second\n$/,
+  );
+  expect(await run.exited).toBe(0);
+});

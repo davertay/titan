@@ -12,10 +12,14 @@ import {
 import { DecodingError, typeName } from "./json-coding.ts";
 import type { JSONValue } from "./json-value.ts";
 import type { LaunchSettings } from "./launch-settings.ts";
+import type { Diagnostic } from "./report-issue.ts";
 import { Session } from "./session.ts";
 
 const connectTimeoutMilliseconds = 10_000;
 const closeTimeoutMilliseconds = 1000;
+
+/** JSON takes at most 6 bytes for each UTF-16 unit, so this stays within the daemon's limit of 64 KB per message. */
+const maxDiagnosticLength = 8192;
 
 const closeCode = { normal: 1000, goingAway: 1001, invalidData: 1007 };
 
@@ -26,12 +30,15 @@ export class DaemonConnection {
   readonly #ended = Promise.withResolvers<Outcome>();
   readonly #socket: WebSocket;
   readonly #session: Session;
+  readonly #token: string;
   readonly #report: (problem: string) => void;
+  #registered = false;
   /** Set once, when the connection starts to end. */
   #outcome: Outcome | undefined;
 
   /** `report` gets each problem as it happens, including the one behind a "failed" outcome. */
   constructor({ daemon, sessionId, driver, token }: LaunchSettings, report: (problem: string) => void) {
+    this.#token = token;
     this.#report = report;
     this.#socket = new WebSocket(daemon, { headers: { Authorization: `Bearer ${token}` } });
     this.#session = new Session(driver, (message) => this.#send(message));
@@ -49,6 +56,16 @@ export class DaemonConnection {
     this.#end("closed");
   }
 
+  /** Does nothing unless the host is registered. */
+  sendDiagnostic({ severity, message, location }: Diagnostic): void {
+    if (!this.#registered) return;
+    // The daemon redacts the token too, but can't recognize one that was cut short.
+    const redacted = message.replaceAll(this.#token, "<token>");
+    // The daemon can't decode half of a surrogate pair.
+    const text = redacted.slice(0, maxDiagnosticLength).toWellFormed();
+    this.#send({ type: "diagnostic", severity, message: text, ...location });
+  }
+
   #watchConnecting(sessionId: string): void {
     let opened = false;
     const timeout = setTimeout(
@@ -60,6 +77,7 @@ export class DaemonConnection {
       opened = true;
       clearTimeout(timeout);
       this.#send({ type: "register", protocolVersion, sessionId });
+      this.#registered = true;
     });
     this.#socket.on("unexpected-response", (_, { statusCode }) =>
       this.#fail(

@@ -149,7 +149,7 @@ test("stays usable after refusing commands", async () => {
   ]);
 });
 
-test("writes a diagnostic to stderr with its source location, and completes the turn", async () => {
+test("reports a diagnostic on stderr and to the daemon with its source location, and completes the turn", async () => {
   const source = readFileSync(join(import.meta.dir, "../src/faulty-driver.ts"), "utf8");
   const line = source.split("\n").findIndex((text) => text.includes("reportIssue(")) + 1;
   const host = await launchAndStartSession("faulty");
@@ -157,11 +157,24 @@ test("writes a diagnostic to stderr with its source location, and completes the 
   expect(await daemon.run("c2", { type: "sendPrompt", text: "private-content" })).toEqual([
     { type: "event", seq: 2, commandId: "c2", event: { type: "turnEnd", reason: "completed" } },
   ]);
+  daemon.expectDiagnostics({
+    severity: "error",
+    message: "the faulty driver got a prompt",
+    file: "src/faulty-driver.ts",
+    line,
+  });
   daemon.close(1000);
   expect(await host.exit()).toEqual({
     code: 0,
     stderr: `harness-host: error at src/faulty-driver.ts:${line}: the faulty driver got a prompt\n`,
   });
+});
+
+test("an unexpected diagnostic makes the stub daemon fail the test", async () => {
+  await launchAndStartSession("faulty");
+  await daemon.run("c2", { type: "sendPrompt", text: "hi" });
+
+  await expect(daemon.stop()).rejects.toThrow("Unexpected diagnostics:");
 });
 
 describe("connecting", () => {

@@ -141,6 +141,48 @@ struct RoundTripTests {
     #expect(log.warnings.contains { $0.contains("The host exited with code 1.") })
   }
 
+  @Test
+  func diagnosticFromHostIsRecordedAsIssue() async throws {
+    let script = try faultyHost()
+    let log = LogRecorder()
+    let environment = ["TITAN_HOST_EXECUTABLE": script.url.path]
+    try await withKnownIssue {
+      try await withDaemon(environment: environment, logger: log.logger) { port in
+        let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+        let sessionID = try await client.startSession()
+        #expect(try await client.sendPrompt("hi", sessionID: sessionID).reduce("", +) == "")
+      }
+    } matching: { issue in
+      issue.comments.contains { $0.rawValue.contains(/Host diagnostic at src\/faulty-driver\.ts:\d+: the faulty driver got a prompt/) }
+    }
+  }
+
+  @Test
+  func diagnosticFromHostReachesTitandLogWithSessionID() async throws {
+    let script = try faultyHost()
+    let port = try freePort()
+    let titand = try await startTitand(port: port, environment: testEnvironment(port: port, host: script.url))
+
+    let titanctl = try Executable("titanctl", ["prompt", "hi"], environment: testEnvironment(port: port))
+    #expect(await titanctl.exitStatus() == 0)
+    let sessionID = try #require(titanctl.output().stderr.wholeMatch(of: /Session: (\S+)\n/)?.1)
+
+    titand.signal(SIGTERM)
+    #expect(await titand.exitStatus() == 0)
+    let lines = titand.output().stderr.split(separator: "\n")
+    let problem = /src\/faulty-driver\.ts:\d+: the faulty driver got a prompt/
+    let entry = try #require(lines.first { $0.contains("Host diagnostic at ") && $0.contains("session=") })
+    #expect(entry.contains(problem))
+    #expect(entry.contains(" error "))
+    #expect(entry.contains(sessionID))
+    #expect(lines.contains { $0.contains("Host stderr: ") && $0.contains(problem) })
+  }
+
+  /// The real host, with a driver that reports a diagnostic for each prompt.
+  private func faultyHost() throws -> HostScript {
+    try HostScript(#"exec '\#(compiledHost().path)' "$1" "$2" "$3" "$4" --driver faulty"#)
+  }
+
   /// Returns the code of the error that ends the reply, or `nil` if it ends in another way.
   private func failure(of reply: some AsyncSequence<String, any Error>, onText: () -> Void = {}) async -> ErrorCode? {
     do {

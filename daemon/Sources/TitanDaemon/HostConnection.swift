@@ -8,6 +8,7 @@ import NIOWebSocket
 /// Carries messages between one host's WebSocket and the session its token belongs to. Serve it with the session's logger as `Logger.current`.
 struct HostConnection: Sendable {
   let session: HostSession
+  let token: HostToken
   let maxMessageSize: Int
   /// Drops the connection if the host doesn't answer a close in time.
   let closeAfterTimeout: @Sendable () -> Void
@@ -57,12 +58,28 @@ struct HostConnection: Sendable {
           try? await outbound.close(.dataInconsistentWithMessage, reason: reason)
           return await session.end(reason: reason)
         }
-        await session.receive(message)
+        if case .diagnostic(let diagnostic) = message {
+          report(diagnostic)
+        } else {
+          await session.receive(message)
+        }
       }
       await session.connectionLost(reason: "The host's connection closed.")
     } catch {
       await session.connectionLost(reason: "The host's connection failed: \(error)")
     }
+  }
+
+  /// Reports the host's diagnostic as the daemon's own. The library takes only locations in Swift source, so the text has the host's.
+  private func report(_ diagnostic: HostMessage.Diagnostic) {
+    let line = diagnostic.line.map { ":\($0)" } ?? ""
+    let location = diagnostic.file.map { " at \($0)\(line)" } ?? ""
+    let severity: IssueSeverity =
+      switch diagnostic.severity {
+      case .warning: .warning
+      case .error, .unknown: .error
+      }
+    reportIssue(token.redacted(in: "Host diagnostic\(location): \(diagnostic.message)"), severity: severity)
   }
 
   private static func decode(_ message: WebSocketMessage) -> HostMessage? {

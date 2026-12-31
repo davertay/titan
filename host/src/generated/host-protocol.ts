@@ -56,6 +56,7 @@ export function encodeDaemonMessage(value: DaemonMessage): JSONValue {
 export type HostMessage =
   | HostMessageRegister
   | HostMessageEvent
+  | HostMessageDiagnostic
   /** A `type` this version of the schema doesn't know, kept as its original JSON. */
   | { type: "unknown"; raw: JSONValue };
 
@@ -76,6 +77,16 @@ export type HostMessageEvent = {
   event: HostEvent;
 };
 
+/** A programming error in the host, or a state it can't continue from. Allowed at any time after `register`. */
+export type HostMessageDiagnostic = {
+  type: "diagnostic";
+  severity: DiagnosticSeverity;
+  message: string;
+  /** The source file that reported it, relative to `host/`. */
+  file?: string;
+  line?: number;
+};
+
 export function decodeHostMessage(json: JSONValue, path = ""): HostMessage {
   const object = coding.object(json, path);
   switch (coding.required(object, "type", coding.string, path)) {
@@ -91,6 +102,14 @@ export function decodeHostMessage(json: JSONValue, path = ""): HostMessage {
         seq: coding.required(object, "seq", coding.integer, path),
         commandId: coding.required(object, "commandId", coding.string, path),
         event: coding.required(object, "event", decodeHostEvent, path),
+      };
+    case "diagnostic":
+      return {
+        type: "diagnostic",
+        severity: coding.required(object, "severity", decodeDiagnosticSeverity, path),
+        message: coding.required(object, "message", coding.string, path),
+        ...coding.optional(object, "file", coding.string, path),
+        ...coding.optional(object, "line", coding.integer, path),
       };
     default:
       return { type: "unknown", raw: json };
@@ -112,9 +131,32 @@ export function encodeHostMessage(value: HostMessage): JSONValue {
         commandId: value.commandId,
         event: encodeHostEvent(value.event),
       };
+    case "diagnostic":
+      return {
+        type: "diagnostic",
+        severity: encodeDiagnosticSeverity(value.severity),
+        message: value.message,
+        ...coding.encodeOptional("file", value.file, (field) => field),
+        ...coding.encodeOptional("line", value.line, (field) => field),
+      };
     case "unknown":
       return value.raw;
   }
+}
+
+/** How serious a diagnostic is. */
+export type DiagnosticSeverity =
+  | "warning"
+  | "error"
+  /** A value this version of the schema doesn't know. */
+  | (string & {});
+
+export function decodeDiagnosticSeverity(json: JSONValue, path = ""): DiagnosticSeverity {
+  return coding.string(json, path);
+}
+
+export function encodeDiagnosticSeverity(value: DiagnosticSeverity): JSONValue {
+  return value;
 }
 
 /** What a `command` message asks the host to do. */

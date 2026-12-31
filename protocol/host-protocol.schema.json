@@ -51,7 +51,27 @@
             "event": { "$ref": "#/$defs/HostEvent" }
           },
           "required": ["type", "seq", "commandId", "event"]
+        },
+        {
+          "description": "A programming error in the host, or a state it can't continue from. Allowed at any time after `register`.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "diagnostic" },
+            "severity": { "$ref": "#/$defs/DiagnosticSeverity" },
+            "message": { "type": "string" },
+            "file": { "type": "string", "description": "The source file that reported it, relative to `host/`." },
+            "line": { "type": "integer" }
+          },
+          "required": ["type", "severity", "message"]
         }
+      ]
+    },
+    "DiagnosticSeverity": {
+      "description": "How serious a diagnostic is.",
+      "anyOf": [
+        { "const": "warning" },
+        { "const": "error" },
+        { "type": "string" }
       ]
     },
     "HostCommand": {

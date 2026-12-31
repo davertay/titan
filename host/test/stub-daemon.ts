@@ -1,12 +1,14 @@
 import type { ServerWebSocket } from "bun";
+import { expect } from "bun:test";
 import {
   decodeHostMessage,
   encodeDaemonMessage,
   type HostCommand,
   type HostMessage,
+  type HostMessageDiagnostic,
 } from "../src/generated/host-protocol.ts";
 
-/** Stands in for the daemon. It accepts one host and records what the host sends. */
+/** Stands in for the daemon. It accepts one host and records what the host sends, keeping diagnostics apart. */
 export class StubDaemon {
   /** The path and `Authorization` header of each connection attempt. */
   readonly requests: { path: string; authorization: string | null }[] = [];
@@ -19,6 +21,7 @@ export class StubDaemon {
 
   #socket: ServerWebSocket | undefined;
   readonly #received: HostMessage[] = [];
+  readonly #diagnostics: HostMessageDiagnostic[] = [];
   #wake = () => {};
 
   readonly #server = Bun.serve({
@@ -34,11 +37,14 @@ export class StubDaemon {
       return new Response("Expected a WebSocket", { status: 400 });
     },
     websocket: {
+      maxPayloadLength: 1 << 16,
       open: (socket) => {
         this.#socket = socket;
       },
       message: (_, data) => {
-        this.#received.push(decodeHostMessage(JSON.parse(data.toString())));
+        const message = decodeHostMessage(JSON.parse(data.toString()));
+        if (message.type === "diagnostic") this.#diagnostics.push(message);
+        else this.#received.push(message);
         this.#wake();
       },
       close: (_, code) => {
@@ -90,8 +96,17 @@ export class StubDaemon {
     this.#connected.terminate();
   }
 
+  /** Checks every diagnostic received since the last call. Any the test doesn't check make `stop` throw. */
+  expectDiagnostics(...expected: Omit<HostMessageDiagnostic, "type">[]): void {
+    expect(this.#diagnostics.splice(0)).toEqual(
+      expected.map((diagnostic) => ({ type: "diagnostic", ...diagnostic })),
+    );
+  }
+
   async stop(): Promise<void> {
     await this.#server.stop(true);
+    const unexpected = this.#diagnostics.splice(0);
+    if (unexpected.length > 0) throw new Error(`Unexpected diagnostics: ${JSON.stringify(unexpected)}`);
   }
 
   get #connected(): ServerWebSocket {

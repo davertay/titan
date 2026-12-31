@@ -21,6 +21,16 @@ export function setDiagnosticHandler(handler: (diagnostic: Diagnostic) => void):
   handle = handler;
 }
 
+/** Also sends each diagnostic, after writing it to stderr. `send` must not wait, and its failures are ignored. */
+export function sendDiagnostics(send: (diagnostic: Diagnostic) => void): void {
+  setDiagnosticHandler((diagnostic) => {
+    write(diagnostic);
+    try {
+      send(diagnostic);
+    } catch {}
+  });
+}
+
 /** Undefined unless the first frame is in our own source, as it isn't in a build without a source map. */
 export function locateCaller(stack: string): SourceLocation | undefined {
   const frame = stack.split("\n").find((line) => /^\s*at /.test(line));

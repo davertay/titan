@@ -28,4 +28,6 @@ The unified log cuts entries off after about 1 KB, but stderr has the full line.
 
 `titand` also logs diagnostics from `reportIssue`, with their source location. In-process tests keep the library's default reporter instead, so an unexpected diagnostic fails them. To expect one, put `withKnownIssue` around the whole daemon: its tasks don't see a block that starts after they do.
 
+A diagnostic from a host is reported again as the daemon's own, starting with `Host diagnostic at <file>:<line>`. For a local host the log also has it as a `Host stderr:` line, because each path covers the other's failure.
+
 Inside a session's launch and its host connection, log to `Logger.current`, which carries the session ID. Detached tasks and code outside any task don't inherit it, so pass them a logger.
