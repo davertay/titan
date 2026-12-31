@@ -114,6 +114,9 @@ class AliasDefinition:
     type: Type
 
 
+Definition = Union[ObjectDefinition, UnionDefinition, EnumDefinition, AliasDefinition]
+
+
 @dataclass(frozen=True)
 class Constant:
     name: str
@@ -124,7 +127,7 @@ class Constant:
 @dataclass(frozen=True)
 class Protocol:
     constants: List[Constant]
-    definitions: list
+    definitions: List[Definition]
 
 
 # MARK: - Reader
@@ -289,6 +292,30 @@ class Reader:
         return Reference(name)
 
 
+# MARK: - Helpers for both writers
+
+
+def pascal(name):
+    parts = [part for part in re.split(r"[_\-\s/]+", name.lstrip("_$")) if part]
+    result = "".join(part[0].upper() + part[1:] for part in parts)
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", result):
+        raise SchemaError(f"can't make an identifier from {name!r}")
+    return result
+
+
+def camel(name):
+    result = pascal(name)
+    return result[0].lower() + result[1:]
+
+
+def indented(lines):
+    return [f"  {line}" if line else "" for line in lines]
+
+
+def block(header, body):
+    return [f"{header} {{"] + indented(body) + ["}"]
+
+
 # MARK: - Swift writer
 
 SWIFT_KEYWORDS = set(
@@ -313,14 +340,6 @@ SWIFT_RESERVED_TYPES = set(
 SWIFT_SCALARS = {"string": "String", "integer": "Int", "number": "Double", "boolean": "Bool", "json": "JSONValue"}
 
 CONFORMANCES = "Codable, Hashable, Sendable"
-
-
-def camel(name):
-    parts = [part for part in re.split(r"[_\-\s/]+", name.lstrip("_$")) if part]
-    result = "".join(part[0].upper() + part[1:] for part in parts)
-    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", result):
-        raise SchemaError(f"can't make a Swift name from {name!r}")
-    return result[0].lower() + result[1:]
 
 
 def identifier(name):
@@ -349,14 +368,6 @@ def swift_type(field_type):
 
 def doc(text):
     return [f"/// {line}".rstrip() for line in text.strip().splitlines()] if text else []
-
-
-def indented(lines):
-    return [f"  {line}" if line else "" for line in lines]
-
-
-def block(header, body):
-    return [f"{header} {{"] + indented(body) + ["}"]
 
 
 class SwiftWriter:
@@ -456,8 +467,7 @@ class SwiftWriter:
         return block(f"public enum {definition.name}: {CONFORMANCES}", body)
 
     def payload_name(self, variant):
-        swift = camel(variant.tag)
-        name = swift[0].upper() + swift[1:]
+        name = pascal(variant.tag)
         # Inside the union the nested struct would hide the other type.
         if name in SWIFT_RESERVED_TYPES or name in self.definition_names:
             raise SchemaError(f"the Swift struct for variant {variant.tag!r} would hide another type named {name}")
@@ -591,8 +601,7 @@ class TypeScriptWriter:
         return names
 
     def variant_name(self, definition, variant):
-        name = camel(variant.tag)
-        return definition.name + name[0].upper() + name[1:]
+        return definition.name + pascal(variant.tag)
 
     def definition(self, definition):
         if isinstance(definition, UnionDefinition):
