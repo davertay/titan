@@ -1,4 +1,5 @@
 import ClientProtocol
+import CustomDump
 import DaemonClient
 import DependenciesTestSupport
 import Foundation
@@ -20,7 +21,7 @@ struct ExecutableTests {
     let titand = try await startTitand(port: port)
     let titanctl = try Executable("titanctl", ["status"], environment: environment(port: port))
     #expect(await titanctl.exitStatus() == 0)
-    let output = titanctl.output()
+    let output = titanctl.output().stdout
     #expect(output.contains("Version   0.1.0\n"))
     #expect(output.contains("PID       \(titand.pid)\n"))
     #expect(output.contains(/Uptime    \d+s\n/))
@@ -29,7 +30,41 @@ struct ExecutableTests {
 
     titand.signal(SIGTERM)
     #expect(await titand.exitStatus() == 0)
-    #expect(!titand.output().contains(testToken.rawValue))
+    #expect(!titand.output().all.contains(testToken.rawValue))
+  }
+
+  @Test
+  func statusPrintsOnlyJSON() async throws {
+    let port = try await freePort()
+    let titand = try await startTitand(port: port)
+    let titanctl = try Executable("titanctl", ["status", "--json"], environment: environment(port: port))
+    #expect(await titanctl.exitStatus() == 0)
+    let output = titanctl.output()
+    #expect(output.stderr.isEmpty)
+    let status = try JSONDecoder().decode(DaemonStatus.self, from: Data(output.stdout.utf8))
+    expectNoDifference(status, DaemonStatus(version: "0.1.0", pid: Int(titand.pid), uptime: status.uptime, clients: 1, hosts: 0))
+  }
+
+  @Test(arguments: [["status"], ["status", "--json"]])
+  func statusReportsUnreachableDaemon(arguments: [String]) async throws {
+    // Port 1 is reserved, so nothing listens on it.
+    try await expectFailure(arguments, environment: environment(port: 1), message: "Can't reach the Titan daemon on port 1.")
+  }
+
+  @Test(arguments: [["status"], ["status", "--json"]])
+  func statusReportsRefusedToken(arguments: [String]) async throws {
+    try await withDaemon { port in
+      let environment = ["TITAN_PORT": "\(port)", "TITAN_CLIENT_TOKEN": "wrong-token"]
+      try await expectFailure(arguments, environment: environment, message: "The Titan daemon refused the token.")
+    }
+  }
+
+  @Test(arguments: [["status"], ["status", "--json"]])
+  func statusReportsDroppedConnection(arguments: [String]) async throws {
+    let server = try DroppingServer()
+    let port = try await server.start()
+    try await expectFailure(arguments, environment: environment(port: port), message: "The Titan daemon closed the connection before it replied.")
+    #expect(server.receivedMessages == 1)
   }
 
   @Test(arguments: [SIGINT, SIGTERM])
@@ -71,13 +106,13 @@ struct ExecutableTests {
 
       let titanctl = try Executable("titanctl", ["status"], environment: environment)
       #expect(await titanctl.exitStatus() == 0)
-      let status = titanctl.output()
+      let status = titanctl.output().all
       #expect(status.contains("PID       \(titand.pid)\n"))
       #expect(!status.contains(token.rawValue))
 
       titand.signal(SIGTERM)
       #expect(await titand.exitStatus() == 0)
-      #expect(!titand.output().contains(token.rawValue))
+      #expect(!titand.output().all.contains(token.rawValue))
     }
     #expect(tokens.count == 1)
   }
@@ -86,7 +121,7 @@ struct ExecutableTests {
   func titandRequiresToken() async throws {
     let titand = try Executable("titand", environment: [:])
     #expect(await titand.exitStatus() != 0)
-    let output = titand.output()
+    let output = titand.output().stderr
     #expect(output.contains("TITAN_CLIENT_TOKEN"))
     #expect(output.contains("--generate-token"))
   }
@@ -96,7 +131,7 @@ struct ExecutableTests {
     try await withDaemon { port in
       let titand = try Executable("titand", environment: environment(port: port))
       #expect(await titand.exitStatus() != 0)
-      let output = titand.output()
+      let output = titand.output().stderr
       #expect(output.contains("\(port)"))
       #expect(output.contains("TITAN_PORT"))
     }
@@ -110,6 +145,14 @@ struct ExecutableTests {
   func formatsUptime(seconds: Int, text: String) {
     let status = DaemonStatus(version: "0.1.0", pid: 1, uptime: seconds, clients: 1, hosts: 0)
     #expect(StatusText(status).description.contains("Uptime    \(text)\n"))
+  }
+
+  private func expectFailure(_ arguments: [String], environment: [String: String], message: String) async throws {
+    let titanctl = try Executable("titanctl", arguments, environment: environment)
+    #expect(await titanctl.exitStatus() == 1)
+    let output = titanctl.output()
+    #expect(output.stdout.isEmpty)
+    #expect(output.stderr.hasPrefix("Error: \(message)"))
   }
 
   private func environment(port: Int) -> [String: String] {
@@ -129,7 +172,7 @@ struct ExecutableTests {
       }
       try await Task.sleep(for: .milliseconds(20))
     }
-    Issue.record("titand stopped early: \(titand.output())")
+    Issue.record("titand stopped early: \(titand.output().all)")
     throw CancellationError()
   }
 }
@@ -138,7 +181,8 @@ struct ExecutableTests {
 /// Its home folder doesn't exist unless the environment sets one, so it can't find the user's real token file.
 private final class Executable: Sendable {
   private let process = Process()
-  private let pipe = Pipe()
+  private let stdout = Pipe()
+  private let stderr = Pipe()
   private let exited: AsyncStream<Int32>
 
   init(_ name: String, _ arguments: [String] = [], environment: [String: String]) throws {
@@ -146,8 +190,8 @@ private final class Executable: Sendable {
     process.arguments = arguments
     let missingHome = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).path
     process.environment = environment.merging(["CFFIXED_USER_HOME": missingHome]) { given, _ in given }
-    process.standardOutput = pipe
-    process.standardError = pipe
+    process.standardOutput = stdout
+    process.standardError = stderr
     let (exited, continuation) = AsyncStream<Int32>.makeStream()
     self.exited = exited
     process.terminationHandler = { process in
@@ -173,8 +217,18 @@ private final class Executable: Sendable {
     await exited.first { _ in true }
   }
 
-  /// Everything the process printed. Waits until it has exited.
-  func output() -> String {
+  /// What the process printed. Waits until it has exited, and can be read only once.
+  func output() -> Output {
+    Output(stdout: Self.text(in: stdout), stderr: Self.text(in: stderr))
+  }
+
+  private static func text(in pipe: Pipe) -> String {
     String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+  }
+
+  struct Output {
+    var stdout: String
+    var stderr: String
+    var all: String { stdout + stderr }
   }
 }

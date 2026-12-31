@@ -45,7 +45,7 @@ depend on. All logic lives in the packages (Swift 6 language mode, targeting mac
 
 ## Daemon
 
-`titand` runs in the foreground and serves WebSockets on `127.0.0.1`: `/client` for clients and `/host` for hosts. `titanctl status` prints its version, PID, uptime and how many of each are connected.
+`titand` runs in the foreground and serves WebSockets on `127.0.0.1`: `/client` for clients and `/host` for hosts. `titanctl status` prints its version, PID, uptime and how many of each are connected. Add `--json` for scripts.
 
 ```bash
 cd daemon
