@@ -44,23 +44,28 @@ struct ConnectionServer: Service {
         base: HTTP1WebSocketUpgradeChannel(
           responder: responder,
           configuration: .init(ws: .init(closeTimeout: .seconds(Self.closeTimeoutSeconds), validateUTF8: true)),
-          shouldUpgrade: { request, channel, _ in
-            switch access(for: request) {
-            case .refused(let status):
-              try await RefusedUpgradeHandler.install(on: channel, status: status)
-              return .dontUpgrade
-            case .allowed(let peer):
-              return .upgrade([:]) { inbound, outbound, _ in
-                try await withGracefulShutdownHandler {
-                  try await serve(peer, inbound, outbound)
-                } onGracefulShutdown: {
-                  closeAfterTimeout(channel)
-                }
-              }
-            }
-          }
+          shouldUpgrade: { request, channel, _ in try await upgradeDecision(for: request, on: channel) }
         )
       )
+    }
+  }
+
+  private func upgradeDecision(
+    for request: HTTPRequest,
+    on channel: any Channel
+  ) async throws -> ShouldUpgradeResult<WebSocketDataHandler<HTTP1WebSocketUpgradeChannel.Context>> {
+    switch access(for: request) {
+    case .refused(let status):
+      try await RefusedUpgradeHandler.install(on: channel, status: status)
+      return .dontUpgrade
+    case .allowed(let peer):
+      return .upgrade([:]) { inbound, outbound, _ in
+        try await withGracefulShutdownHandler {
+          try await serve(peer, inbound, outbound)
+        } onGracefulShutdown: {
+          closeAfterTimeout(channel)
+        }
+      }
     }
   }
 
@@ -115,14 +120,24 @@ struct ConnectionServer: Service {
   }
 
   private func access(for request: HTTPRequest) -> Access {
-    let token = Self.bearerToken(in: request)
-    switch request.path?.prefix(while: { $0 != "?" }) {
-    case ConnectionSettings.clientPath[...]:
-      return token.map(clientAuthorizer.isAuthorized) == true ? .allowed(.client) : .refused(.unauthorized)
-    case Self.hostPath[...]:
-      return token.map(hostTokens.isAuthorized) == true ? .allowed(.host) : .refused(.unauthorized)
-    default:
-      return .refused(.notFound)
+    guard let peer = Self.peer(for: request) else { return .refused(.notFound) }
+    guard let token = Self.bearerToken(in: request), isAuthorized(token, as: peer) else { return .refused(.unauthorized) }
+    return .allowed(peer)
+  }
+
+  private static func peer(for request: HTTPRequest) -> Peer? {
+    guard let path = request.path?.prefix(while: { $0 != "?" }) else { return nil }
+    switch String(path) {
+    case ConnectionSettings.clientPath: return .client
+    case hostPath: return .host
+    default: return nil
+    }
+  }
+
+  private func isAuthorized(_ token: String, as peer: Peer) -> Bool {
+    switch peer {
+    case .client: clientAuthorizer.isAuthorized(token)
+    case .host: hostTokens.isAuthorized(token)
     }
   }
 
