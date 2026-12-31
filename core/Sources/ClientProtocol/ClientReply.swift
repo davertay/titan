@@ -1,14 +1,12 @@
 /// A message from the daemon to a client.
 public enum ClientReply: Codable, Hashable, Sendable {
-  /// The answer to a query.
   case reply(Reply)
-  /// The daemon couldn't carry out a request. The connection stays open.
+  /// The connection stays open.
   case error(Failure)
   /// A `type` this version doesn't know.
   case unknown(type: String)
 
   public struct Reply: Codable, Hashable, Sendable {
-    /// The id of the request this answers.
     public var id: String
     public var result: QueryResult
 
@@ -19,7 +17,7 @@ public enum ClientReply: Codable, Hashable, Sendable {
   }
 
   public struct Failure: Codable, Hashable, Sendable {
-    /// The id of the request this answers, or `nil` if the daemon couldn't read one.
+    /// `nil` if the daemon couldn't read the request's id.
     public var id: String?
     public var code: ErrorCode
     public var message: String
@@ -59,7 +57,7 @@ public enum ClientReply: Codable, Hashable, Sendable {
   }
 }
 
-/// Why the daemon refused a request. Clients must accept codes they don't know.
+/// Clients must accept codes they don't know.
 public struct ErrorCode: RawRepresentable, Codable, Hashable, Sendable {
   public var rawValue: String
 
@@ -75,7 +73,6 @@ public struct ErrorCode: RawRepresentable, Codable, Hashable, Sendable {
 
 public enum QueryResult: Codable, Hashable, Sendable {
   case status(DaemonStatus)
-  /// A `type` this version doesn't know.
   case unknown(type: String)
 
   private enum CodingKeys: String, CodingKey {
@@ -109,7 +106,6 @@ public struct DaemonStatus: Codable, Hashable, Sendable {
   public var uptime: Int
   /// Open client connections, including the one that asked.
   public var clients: Int
-  /// Open host connections.
   public var hosts: Int
 
   public init(version: String, pid: Int, uptime: Int, clients: Int, hosts: Int) {

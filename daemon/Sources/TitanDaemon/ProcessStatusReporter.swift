@@ -2,7 +2,7 @@ import ClientProtocol
 import Dependencies
 import Foundation
 
-/// Reports on this process and its connections. Uptime counts from when the reporter was created.
+/// Uptime counts from when the reporter was created.
 struct ProcessStatusReporter: StatusReporting {
   private let version: String
   private let connections: any ConnectionCounting

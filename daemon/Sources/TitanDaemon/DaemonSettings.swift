@@ -1,7 +1,7 @@
 import ClientProtocol
 
 extension ConnectionSettings {
-  /// The settings for the daemon. The token file is used only if the environment has no token and `generateToken` is true.
+  /// The token file is used only if the environment has no token and `generateToken` is true.
   public static func forDaemon(
     environment: [String: String],
     generateToken: Bool,

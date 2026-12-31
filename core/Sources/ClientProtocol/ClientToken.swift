@@ -1,4 +1,3 @@
-/// The secret a client presents to the daemon.
 public struct ClientToken: SecretToken {
   public let rawValue: String
 

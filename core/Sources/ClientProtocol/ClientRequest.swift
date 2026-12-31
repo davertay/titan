@@ -1,6 +1,5 @@
-/// A message from a client to the daemon.
 public enum ClientRequest: Codable, Hashable, Sendable {
-  /// Asks for information. Queries only read, and are never saved.
+  /// Queries only read, and are never saved.
   case query(Query)
   /// A `type` this version doesn't know.
   case unknown(type: String, id: String?)
@@ -44,7 +43,6 @@ public enum ClientRequest: Codable, Hashable, Sendable {
 
 public enum ClientQuery: Codable, Hashable, Sendable {
   case status
-  /// A `type` this version doesn't know.
   case unknown(type: String)
 
   private enum CodingKeys: String, CodingKey {

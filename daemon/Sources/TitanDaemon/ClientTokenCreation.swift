@@ -2,7 +2,6 @@ import ClientProtocol
 import Foundation
 
 extension ClientTokenFile {
-  /// Returns the token in the file. If there is no file, creates one with a new token.
   func readOrCreate() throws -> ClientToken {
     if let token = try read() { return token }
     do {

@@ -2,17 +2,12 @@ import ClientProtocol
 import Foundation
 
 public enum DaemonClientError: Error, Hashable, LocalizedError {
-  /// There is no token in the environment, and no token file at this path.
   case missingToken(path: String)
   case unreachable(port: Int)
   case tokenRefused
-  /// Something answered on the port, but it didn't open a WebSocket.
   case unexpectedResponse(port: Int, status: Int)
-  /// The connection ended before the reply arrived.
   case disconnected
-  /// The daemon answered the request with an error.
   case refused(code: ErrorCode, message: String)
-  /// The daemon sent something this client can't read.
   case unexpectedReply
 
   public var errorDescription: String? {

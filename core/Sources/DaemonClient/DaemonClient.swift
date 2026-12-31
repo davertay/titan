@@ -2,7 +2,7 @@ import ClientProtocol
 import Dependencies
 import Foundation
 
-/// A connection to the daemon. It doesn't reconnect: once the connection ends, every call throws.
+/// Doesn't reconnect: once the connection ends, every call throws.
 public actor DaemonClient {
   private let socket: any DaemonSocket
   private let uuid: UUIDGenerator

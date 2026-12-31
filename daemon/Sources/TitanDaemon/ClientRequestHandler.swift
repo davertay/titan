@@ -1,7 +1,6 @@
 import ClientProtocol
 import Foundation
 
-/// Answers the messages clients send.
 struct ClientRequestHandler: Sendable {
   let status: any StatusReporting
 

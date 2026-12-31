@@ -7,7 +7,6 @@ import Logging
 import NIOCore
 import ServiceLifecycle
 
-/// Serves the WebSockets that clients and hosts connect to, on the loopback address only.
 struct ConnectionServer: Service {
   private static let hostPath = "/host"
   private static let maxMessageSize = 1 << 16
@@ -19,7 +18,6 @@ struct ConnectionServer: Service {
   let connections: any ConnectionCounting
   let clientHandler: ClientRequestHandler
   let logger: Logger
-  /// Called with the port once the server accepts connections.
   let onRunning: @Sendable (Int) async -> Void
 
   func run() async throws {

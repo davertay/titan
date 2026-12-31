@@ -2,7 +2,7 @@ import ClientProtocol
 import Logging
 import ServiceLifecycle
 
-/// The whole daemon. This is the one place that picks each implementation.
+/// The one place that picks each implementation.
 public struct Daemon: Service {
   public static let version = "0.1.0"
 

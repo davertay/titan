@@ -1,7 +1,6 @@
 import ClientProtocol
 import Foundation
 
-/// The live `DaemonSocket`, built on `URLSessionWebSocketTask`.
 struct URLSessionSocket: DaemonSocket {
   private let session: URLSession
   private let task: URLSessionWebSocketTask

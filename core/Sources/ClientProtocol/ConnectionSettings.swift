@@ -1,13 +1,12 @@
 import Foundation
 
-/// Where the daemon listens and the token it expects. The daemon and its clients read the same settings.
+/// The daemon and its clients read the same settings.
 public struct ConnectionSettings: Hashable, Sendable {
   public static let portVariable = "TITAN_PORT"
   public static let tokenVariable = "TITAN_CLIENT_TOKEN"
   public static let defaultPort = 8482
   /// The loopback address, so that other machines can't connect.
   public static let address = "127.0.0.1"
-  /// The WebSocket path for clients.
   public static let clientPath = "/client"
 
   public var port: Int

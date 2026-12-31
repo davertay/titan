@@ -1,6 +1,6 @@
 import ClientProtocol
 
-/// The secret one host presents to the daemon. It never gives access as a client.
+/// Never gives access as a client.
 struct HostToken: SecretToken {
   let rawValue: String
 

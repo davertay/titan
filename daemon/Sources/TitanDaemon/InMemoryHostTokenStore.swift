@@ -1,6 +1,5 @@
 import Synchronization
 
-/// Starts empty, and forgets its tokens when the daemon stops.
 final class InMemoryHostTokenStore: HostTokenStoring {
   private let tokens = Mutex<Set<HostToken>>([])
 
