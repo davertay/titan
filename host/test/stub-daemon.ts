@@ -11,6 +11,12 @@ export class StubDaemon {
   /** The path and `Authorization` header of each connection attempt. */
   readonly requests: { path: string; authorization: string | null }[] = [];
 
+  /** Answers connection attempts with this HTTP status instead of accepting them. */
+  refuseWith: number | undefined;
+
+  /** The code each closed connection ended with. */
+  readonly closeCodes: number[] = [];
+
   #socket: ServerWebSocket | undefined;
   readonly #received: HostMessage[] = [];
   #wake = () => {};
@@ -23,6 +29,7 @@ export class StubDaemon {
         path: new URL(request.url).pathname,
         authorization: request.headers.get("Authorization"),
       });
+      if (this.refuseWith) return new Response("Refused", { status: this.refuseWith });
       if (server.upgrade(request)) return;
       return new Response("Expected a WebSocket", { status: 400 });
     },
@@ -33,6 +40,9 @@ export class StubDaemon {
       message: (_, data) => {
         this.#received.push(decodeHostMessage(JSON.parse(data.toString())));
         this.#wake();
+      },
+      close: (_, code) => {
+        this.closeCodes.push(code);
       },
     },
   });
@@ -51,9 +61,18 @@ export class StubDaemon {
     }
   }
 
+  /** Text goes out as a text frame, and bytes as a binary frame. */
+  sendRaw(data: string | Uint8Array): void {
+    this.#connected.send(data);
+  }
+
+  send(id: string, command: HostCommand): void {
+    this.sendRaw(JSON.stringify(encodeDaemonMessage({ type: "command", id, command })));
+  }
+
   /** Sends a command and returns every message up to and including its final event. */
   async run(id: string, command: HostCommand): Promise<HostMessage[]> {
-    this.#connected.send(JSON.stringify(encodeDaemonMessage({ type: "command", id, command })));
+    this.send(id, command);
     const messages: HostMessage[] = [];
     for (;;) {
       const message = await this.next();
@@ -62,8 +81,8 @@ export class StubDaemon {
     }
   }
 
-  close(code: number): void {
-    this.#connected.close(code);
+  close(code: number, reason?: string): void {
+    this.#connected.close(code, reason);
   }
 
   /** Drops the connection without a closing handshake. */

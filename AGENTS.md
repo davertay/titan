@@ -70,6 +70,14 @@ TITAN_HOST_TOKEN=… host/dist/harness-host --daemon ws://127.0.0.1:8482/host --
 
 All three arguments are required, and `--daemon` is the full URL including the path. The token comes only from `TITAN_HOST_TOKEN`.
 
+It prints nothing to stdout. Failures put one line on stderr, which must never contain the token or a message's content.
+
+| Exit code | When |
+| --- | --- |
+| 0 | The daemon closed the connection normally, or the host got SIGTERM or SIGINT |
+| 1 | It couldn't connect, was refused, lost the connection, or got a malformed message |
+| 2 | Bad launch settings |
+
 A driver runs the agent behind the `Driver` interface in `host/src/driver.ts`. The host assigns `seq` and `commandId` and sends each command's final event, so drivers never do. The `echo` driver streams the prompt back, for tests.
 
 The host removes the token from `process.env`, but `Bun.spawn` ignores that by default. Pass `env: process.env` when starting any child process, or it inherits the token.

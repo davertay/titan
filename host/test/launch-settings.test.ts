@@ -37,3 +37,18 @@ test("rejects an unknown driver", () => {
     readLaunchSettings(args({ ...settings, driver: "other" }), { TITAN_HOST_TOKEN: "secret" }),
   ).toThrow('unknown driver "other"');
 });
+
+test.each(["127.0.0.1:8482/host", "http://127.0.0.1:8482/host", "ws://", "ws://127.0.0.1/host#x"])(
+  "rejects the daemon URL %s",
+  (daemon) => {
+    expect(() => readLaunchSettings(args({ ...settings, daemon }), { TITAN_HOST_TOKEN: "secret" })).toThrow(
+      "--daemon must be a ws:// or wss:// URL",
+    );
+  },
+);
+
+test.each(["sec\nret", "sec ret", "sécret"])("rejects the token %j without printing it", (token) => {
+  expect(() => readLaunchSettings(args(settings), { TITAN_HOST_TOKEN: token })).toThrow(
+    /^TITAN_HOST_TOKEN must be printable ASCII without spaces$/,
+  );
+});

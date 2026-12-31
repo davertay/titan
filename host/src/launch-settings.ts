@@ -6,6 +6,8 @@ export type LaunchSettings = { daemon: string; sessionId: string; driver: Driver
 
 const drivers = new Map<string, () => Driver>([["echo", () => new EchoDriver()]]);
 
+export const usage = `Usage: TITAN_HOST_TOKEN=<token> harness-host --daemon <WebSocket URL> --session <id> --driver <${[...drivers.keys()].join("|")}>`;
+
 /** Removes the token from `env`, so that processes started with `env` don't inherit it. */
 export function readLaunchSettings(
   args: string[],
@@ -22,13 +24,28 @@ export function readLaunchSettings(
       driver: { type: "string" },
     },
   });
-  const daemon = required("--daemon", values.daemon);
+  const daemon = checkURL(required("--daemon", values.daemon));
   const sessionId = required("--session", values.session);
   const driverName = required("--driver", values.driver);
   const makeDriver = drivers.get(driverName);
   if (!makeDriver) throw new Error(`unknown driver "${driverName}"`);
 
-  return { daemon, sessionId, driver: makeDriver(), token: required("TITAN_HOST_TOKEN", token) };
+  return { daemon, sessionId, driver: makeDriver(), token: checkToken(required("TITAN_HOST_TOKEN", token)) };
+}
+
+function checkURL(value: string): string {
+  const url = URL.parse(value);
+  if (!url || !["ws:", "wss:"].includes(url.protocol) || value.includes("#")) {
+    throw new Error("--daemon must be a ws:// or wss:// URL without a fragment");
+  }
+  return value;
+}
+
+function checkToken(token: string): string {
+  if (!/^[\x21-\x7e]+$/.test(token)) {
+    throw new Error("TITAN_HOST_TOKEN must be printable ASCII without spaces");
+  }
+  return token;
 }
 
 function required(name: string, value: string | undefined): string {
