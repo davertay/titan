@@ -42,6 +42,15 @@ func silentWebSocket(path: String, port: Int, token: String) throws -> Int32 {
   return descriptor
 }
 
+/// Sends a short message on a socket from `silentWebSocket`.
+func sendMessage(_ text: String, on descriptor: Int32) {
+  let length = UInt16(text.utf8.count)
+  // Clients must mask what they send. A mask of zeros leaves it readable.
+  let header: [UInt8] = [0x81, 0x80 | 126, UInt8(length >> 8), UInt8(length & 0xFF), 0, 0, 0, 0]
+  let frame = header + Array(text.utf8)
+  #expect(send(descriptor, frame, frame.count, 0) == frame.count)
+}
+
 /// Picks a port below the range the system assigns from, so that a test running in parallel can't be given it.
 func freePort() throws -> Int {
   for _ in 0..<100 {

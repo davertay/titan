@@ -53,9 +53,9 @@ public struct Daemon: Service {
     let connections = ConnectionCounter()
     let sessions = RunningSessions(launcher: launcher)
     self.logger = logger
-    // Services stop in reverse order, so no session can start once the sessions are ending.
+    let requests = UnansweredRequests()
+    // Services stop in reverse order: clients stay connected until they have the errors of the turns that shutdown fails.
     self.services = [
-      sessions,
       ConnectionServer(
         port: settings.port,
         clientAuthorizer: SharedTokenAuthorizer(token: settings.token),
@@ -65,9 +65,12 @@ public struct Daemon: Service {
           status: ProcessStatusReporter(version: Self.version, connections: connections),
           sessions: sessions
         ),
+        requests: requests,
         logger: logger,
         onRunning: onRunning
       ),
+      requests,
+      sessions,
     ]
   }
 

@@ -17,6 +17,7 @@ struct ConnectionServer: Service {
   let hostTokens: any HostTokenStoring
   let connections: any ConnectionCounting
   let clientHandler: ClientRequestHandler
+  let requests: UnansweredRequests
   let logger: Logger
   let onRunning: @Sendable (Int) async -> Void
 
@@ -93,10 +94,12 @@ struct ConnectionServer: Service {
     try await withThrowingDiscardingTaskGroup { group in
       for try await message in inbound.messages(maxSize: Self.maxMessageSize) {
         group.addTask {
-          // Sending fails only once the connection is ending, which also ends the loop.
-          switch message {
-          case .text(let text): try? await clientHandler.handle(text, send: send)
-          case .binary: try? await send(.error(.init(id: nil, code: .invalid, message: "Send messages as text frames.")))
+          await requests.answer {
+            // Sending fails only once the connection is ending, which also ends the loop.
+            switch message {
+            case .text(let text): try? await clientHandler.handle(text, send: send)
+            case .binary: try? await send(.error(.init(id: nil, code: .invalid, message: "Send messages as text frames.")))
+            }
           }
         }
       }

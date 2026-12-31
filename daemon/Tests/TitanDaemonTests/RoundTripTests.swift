@@ -36,7 +36,7 @@ struct RoundTripTests {
     let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
     #expect(try await client.status().hosts == 1)
 
-    let host = try #require(hosts.first)
+    let host = String(try #require(hosts.first))
     let arguments = try run("/bin/ps", "-ww", "-o", "command=", "-p", host)
     let argumentsAndEnvironment = try run("/bin/ps", "-E", "-ww", "-o", "command=", "-p", host)
     let hostToken = try #require(argumentsAndEnvironment.firstMatch(of: /TITAN_HOST_TOKEN=(\S+)/)?.1)
@@ -141,21 +141,5 @@ struct RoundTripTests {
       return code
     } catch {}
     return nil
-  }
-
-  private func childProcesses(of pid: Int32) throws -> [String] {
-    try run("/usr/bin/pgrep", "-P", "\(pid)").split(separator: "\n").map(String.init)
-  }
-
-  private func run(_ path: String, _ arguments: String...) throws -> String {
-    let process = Process()
-    let stdout = Pipe()
-    process.executableURL = URL(filePath: path)
-    process.arguments = arguments
-    process.standardOutput = stdout
-    try process.run()
-    let output = stdout.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    return String(decoding: output, as: UTF8.self)
   }
 }

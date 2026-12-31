@@ -357,10 +357,10 @@ struct HostSessionTests {
       let token = try #require(hosts.token(for: session))
       let events = try await session.send("hi")
       _ = try await host.nextPrompt()
-      await session.end()
-      #expect(hosts.provisioner.process(for: session.id)?.isRunning == false)
-      await #expect(throws: AgentSessionError.ended(reason: "The daemon ended it.")) { try await Self.collect(events) }
+      await session.end(reason: "Out of ink")
+      await #expect(throws: AgentSessionError.ended(reason: "Out of ink")) { try await Self.collect(events) }
       await session.waitUntilEnded()
+      #expect(hosts.provisioner.process(for: session.id)?.isRunning == false)
       #expect(try await host.closure().code == 1000)
       #expect(await hosts.accepts(token) == false)
     }
@@ -373,7 +373,7 @@ struct HostSessionTests {
       // URLSession answers the daemon's close only while something is receiving, and nothing is.
       let (session, host) = try await hosts.startSession()
       #expect(try await client.status().hosts == 1)
-      await session.end()
+      await session.end(reason: "Out of ink")
       while try await client.status().hosts > 0 {
         try await Task.sleep(for: .milliseconds(5))
       }
@@ -391,6 +391,45 @@ struct HostSessionTests {
       #expect(hosts.provisioner.process(for: credentials.sessionID)?.isRunning == false)
       #expect(await hosts.accepts(credentials.token) == false)
     }
+  }
+
+  @Test
+  func sessionEndedDuringLaunchWaitsForItsHostToStop() async throws {
+    let log = LogRecorder()
+    let session = HostSession(id: "s1", clock: ContinuousClock(), logger: log.logger) {}
+    let process = TestHostProcess()
+    let (launched, launch) = AsyncStream<Never>.makeStream()
+    let (launching, continuation) = AsyncStream<Void>.makeStream()
+    let starting = Task {
+      try await session.start {
+        continuation.yield()
+        for await _ in launched {}
+        return process
+      }
+    }
+    _ = await launching.first { true }
+    await session.end(reason: "Out of ink")
+    let ended = Task {
+      await session.waitUntilEnded()
+      return process.isRunning
+    }
+    try await Task.sleep(for: .milliseconds(50))
+    launch.finish()
+    #expect(await ended.value == false)
+    await #expect(throws: AgentSessionError.startFailed(reason: "Out of ink")) { try await starting.value }
+  }
+
+  @Test
+  func launchesNothingOnceSessionHasEnded() async throws {
+    let session = HostSession(id: "s1", clock: ContinuousClock(), logger: LogRecorder().logger) {}
+    await session.end(reason: "Out of ink")
+    await #expect(throws: AgentSessionError.startFailed(reason: "Out of ink")) {
+      try await session.start {
+        Issue.record("Launched a host")
+        return TestHostProcess()
+      }
+    }
+    await session.waitUntilEnded()
   }
 
   /// Runs a daemon that starts sessions on hosts played by `body`, then checks that every host is stopped and no token was logged.

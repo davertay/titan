@@ -142,9 +142,9 @@ final class LogRecorder: Sendable {
     Logger(label: "test") { _ in Handler(recorder: self) }
   }
 
-  /// Runs until the suite's time limit if the text never appears.
-  func waitFor(_ text: String) async throws {
-    while !self.text.contains(text) {
+  /// Runs until the suite's time limit if the text never appears in that many lines.
+  func waitFor(_ text: String, lines count: Int = 1) async throws {
+    while lines.withLock({ $0.count { $0.contains(text) } }) < count {
       try await Task.sleep(for: .milliseconds(5))
     }
   }

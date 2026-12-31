@@ -130,18 +130,46 @@ struct PromptTests {
   }
 
   @Test
-  func stoppingDaemonFailsStreamAndEndsSession() async throws {
-    let (client, session, reply) = try await withDaemon(launcher: launcher) { port in
-      let client = try await connect(to: port)
-      let id = try await client.startSession()
-      let session = try await launcher.nextSession()
-      let reply = Task { try await send("hi", to: id, on: client) }
-      _ = try await session.nextPrompt()
-      return (client, session, reply)
+  func stoppingDaemonSendsErrorsOfRunningTurns() async throws {
+    let turns = try await withDaemon(launcher: launcher) { port in
+      var turns: [(client: DaemonClient, session: FakeSession, reply: Task<String, any Error>)] = []
+      for _ in 1...10 {
+        let client = try await connect(to: port)
+        let id = try await client.startSession()
+        let session = try await launcher.nextSession()
+        let reply = Task { try await send("hi", to: id, on: client) }
+        _ = try await session.nextPrompt()
+        turns.append((client, session, reply))
+      }
+      // The errors come after a backlog, so a daemon that doesn't wait for them closes the connections first.
+      for turn in turns {
+        for _ in 1...2000 { turn.session.reply("a") }
+      }
+      return turns
     }
-    await #expect(throws: DaemonClientError.disconnected) { try await reply.value }
-    await #expect(throws: AgentSessionError.ended(reason: "The daemon ended it.")) { try await session.send("late") }
-    await client.close()
+    let ended = AgentSessionError.ended(reason: RunningSessions.shutdownReason)
+    for (client, session, reply) in turns {
+      let failure = DaemonClientError.refused(code: .turnFailed, message: ended.localizedDescription)
+      await #expect(throws: failure) { try await reply.value }
+      await #expect(throws: ended) { try await session.send("late") }
+      await #expect(throws: DaemonClientError.disconnected) { try await client.status() }
+    }
+  }
+
+  @Test
+  func stoppingDaemonGivesUpOnClientThatStoppedReading() async throws {
+    let peer = try await withDaemon(launcher: launcher) { port in
+      let peer = try silentWebSocket(path: "/client", port: port, token: testToken.rawValue)
+      sendMessage(#"{"type":"command","id":"c1","command":{"type":"startSession"}}"#, on: peer)
+      let session = try await launcher.nextSession()
+      sendMessage(#"{"type":"command","id":"c2","command":{"type":"sendPrompt","sessionId":"session-1","text":"hi"}}"#, on: peer)
+      _ = try await session.nextPrompt()
+      // More than the socket's buffers hold, so the turn's error can't be sent.
+      let text = String(repeating: "a", count: 1 << 20)
+      for _ in 1...30 { session.reply(text) }
+      return peer
+    }
+    close(peer)
   }
 
   private func withClient(launcher: FakeSessionLauncher? = nil, _ body: (DaemonClient, Int) async throws -> Void) async throws {

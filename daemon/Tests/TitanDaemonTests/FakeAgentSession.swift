@@ -12,13 +12,14 @@ final class FakeSessionLauncher: AgentSessionLaunching {
     self.failure = failure
   }
 
-  func start() async throws -> any AgentSession {
+  func start(onCreate: @Sendable (any AgentSession) async throws -> Void) async throws -> any AgentSession {
     if let failure { throw failure }
     let number = count.withLock { count in
       count += 1
       return count
     }
     let session = FakeSession(id: "session-\(number)")
+    try await onCreate(session)
     started.continuation.yield(session)
     return session
   }
@@ -27,6 +28,12 @@ final class FakeSessionLauncher: AgentSessionLaunching {
   func nextSession() async throws -> FakeSession {
     for await session in started.stream { return session }
     throw CancellationError()
+  }
+}
+
+extension AgentSessionLaunching {
+  func start() async throws -> any AgentSession {
+    try await start { _ in }
   }
 }
 
@@ -60,8 +67,8 @@ final class FakeSession: AgentSession {
     return events
   }
 
-  func end() async {
-    die(reason: "The daemon ended it.")
+  func end(reason: String) async {
+    die(reason: reason)
   }
 
   func waitUntilEnded() async {

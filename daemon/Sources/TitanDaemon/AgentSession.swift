@@ -2,7 +2,9 @@ import Foundation
 
 protocol AgentSessionLaunching: Sendable {
   /// Returns a running session, or throws if the launch fails.
-  func start() async throws -> any AgentSession
+  /// - Parameter onCreate: Gets the session before anything is launched for it, so that it can be ended during the launch.
+  ///   If this throws, nothing is launched.
+  func start(onCreate: @Sendable (any AgentSession) async throws -> Void) async throws -> any AgentSession
 }
 
 protocol AgentSession: Sendable {
@@ -12,10 +14,11 @@ protocol AgentSession: Sendable {
   /// The turn carries on if the stream is dropped. Throws `AgentSessionError.busy` during a turn, and `.ended` after the end.
   func send(_ prompt: String) async throws -> AsyncThrowingStream<AgentEvent, any Error>
 
-  /// Fails the running turn, if there is one. Returns at the same time as `waitUntilEnded()`.
-  func end() async
+  /// Fails the start or running turn at once, and stops what the session started in the background.
+  /// Does nothing if the session has already ended.
+  func end(reason: String) async
 
-  /// Returns once the session has ended, whether through `end()` or by itself, and nothing it started is left running.
+  /// Returns once the session has ended, whether through `end(reason:)` or by itself, and nothing it started is left running.
   func waitUntilEnded() async
 }
 

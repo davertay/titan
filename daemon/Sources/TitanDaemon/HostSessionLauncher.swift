@@ -28,11 +28,12 @@ struct HostSessionLauncher: AgentSessionLaunching {
   }
 
   /// Cancelling ends the session, and then returns only once the host is gone.
-  func start() async throws -> any AgentSession {
+  func start(onCreate: @Sendable (any AgentSession) async throws -> Void) async throws -> any AgentSession {
     let credentials = HostCredentials(sessionID: uuid().uuidString, token: .random())
     let session = HostSession(id: credentials.sessionID, clock: clock, logger: logger) { [tokens] in tokens.revoke(credentials.token) }
     tokens.add(credentials.token, for: session)
     do {
+      try await onCreate(session)
       try await session.start { [provisioner] in try await provisioner.launch(credentials) }
     } catch let error as CancellationError {
       await session.end(reason: "The start was cancelled.")

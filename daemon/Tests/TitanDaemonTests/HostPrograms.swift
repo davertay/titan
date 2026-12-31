@@ -26,6 +26,23 @@ final class HostScript: Sendable {
   }
 }
 
+func childProcesses(of pid: Int32) throws -> [Int32] {
+  try run("/usr/bin/pgrep", "-P", "\(pid)").split(separator: "\n").compactMap { Int32($0) }
+}
+
+/// Runs a program and returns what it printed.
+func run(_ path: String, _ arguments: String...) throws -> String {
+  let process = Process()
+  let stdout = Pipe()
+  process.executableURL = URL(filePath: path)
+  process.arguments = arguments
+  process.standardOutput = stdout
+  try process.run()
+  let output = stdout.fileHandleForReading.readDataToEndOfFile()
+  process.waitUntilExit()
+  return String(decoding: output, as: UTF8.self)
+}
+
 /// Whether the process exists, including one that has exited but that its parent hasn't noticed yet.
 func processExists(_ pid: Int32) -> Bool {
   kill(pid, 0) == 0

@@ -26,6 +26,7 @@ actor HostSession: AgentSession {
   private var commandCount = 0
   private var endWaiters: [CheckedContinuation<Void, Never>] = []
   private var startLimits: [Task<Void, any Error>] = []
+  private var launching: Task<Void, any Error>?
   private var host: (any RunningHost)?
   private var stopping: Task<Void, Never>?
 
@@ -38,12 +39,17 @@ actor HostSession: AgentSession {
   }
 
   /// Launches the host and waits until the session is ready for prompts. Throws if it ends before that. Call this only once.
-  func start(launch: @Sendable () async throws -> any RunningHost) async throws {
-    limitStart(to: Self.startLimit) { state in
-      let problem = if case .waitingForHost = state { "didn't connect" } else { "connected, but didn't start the session" }
-      return "The host \(problem) within \(Self.startLimit.components.seconds) seconds."
+  /// Launches nothing if the session has already ended.
+  func start(launch: @escaping @Sendable () async throws -> any RunningHost) async throws {
+    if !hasEnded {
+      limitStart(to: Self.startLimit) { state in
+        let problem = if case .waitingForHost = state { "didn't connect" } else { "connected, but didn't start the session" }
+        return "The host \(problem) within \(Self.startLimit.components.seconds) seconds."
+      }
+      let launching = Task { watch(try await launch()) }
+      self.launching = launching
+      try await launching.value
     }
-    watch(try await launch())
     for try await _ in starting.stream {}
     try Task.checkCancellation()
   }
@@ -59,13 +65,10 @@ actor HostSession: AgentSession {
     return events
   }
 
-  func end() async {
-    end(reason: "The daemon ended it.")
-    await waitUntilEnded()
-  }
-
   func waitUntilEnded() async {
     if !hasEnded { await withCheckedContinuation { endWaiters.append($0) } }
+    // A launch in progress sets `stopping` only when it finishes.
+    _ = await launching?.result
     await stopping?.value
   }
 
@@ -123,8 +126,6 @@ actor HostSession: AgentSession {
     }
   }
 
-  /// Fails the start or running turn at once, and leaves the host to be stopped in the background.
-  /// Does nothing if the session has already ended.
   func end(reason: String) {
     if hasEnded { return }
     let previous = state
