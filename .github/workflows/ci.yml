@@ -32,6 +32,16 @@ jobs:
       - name: Build and test
         run: make test-core
 
+  test-daemon:
+    name: Daemon package
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - name: Select Xcode
+        run: sudo xcodes select "$(cat .xcode-version)"
+      - name: Build and test
+        run: make test-daemon
+
   test-features:
     name: Features package
     runs-on: macos-26

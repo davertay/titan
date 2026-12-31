@@ -1,4 +1,4 @@
-.PHONY: help check check-all check-tools build test test-core test-features test-scripts test-host lint format protocol screenshot
+.PHONY: help check check-all check-tools build test test-core test-daemon test-features test-scripts test-host lint format protocol screenshot
 
 help:
 	@echo "make check - run the quick checks: lint, scripts and host"
@@ -7,6 +7,7 @@ help:
 	@echo "make build - build the entire project"
 	@echo "make test - run all tests"
 	@echo "make test-core - test the core package"
+	@echo "make test-daemon - test the daemon package"
 	@echo "make test-features - test the features package"
 	@echo "make test-scripts - test the host protocol generator"
 	@echo "make test-host - type check and test the host project"
@@ -17,7 +18,7 @@ help:
 
 check: lint test-scripts test-host
 
-check-all: check test-core test-features build
+check-all: check test-core test-daemon test-features build
 
 check-tools:
 	@./scripts/check-tools.sh
@@ -30,10 +31,13 @@ build:
 		-skipMacroValidation \
 		CODE_SIGNING_ALLOWED=NO
 
-test: test-core test-features test-scripts test-host
+test: test-core test-daemon test-features test-scripts test-host
 
 test-core:
 	cd core && swift test
+
+test-daemon:
+	cd daemon && swift test
 
 test-features:
 	cd features && swift test

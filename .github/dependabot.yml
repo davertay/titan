@@ -3,6 +3,7 @@ updates:
   - package-ecosystem: "swift"
     directories:
       - "/core"
+      - "/daemon"
       - "/features"
     schedule:
       interval: "weekly"

@@ -17,7 +17,7 @@ from typing import List, Optional, Union
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = ROOT / "protocol" / "host-protocol.schema.json"
-SWIFT_OUTPUT = ROOT / "core" / "Sources" / "HostProtocol" / "Generated" / "HostProtocol.swift"
+SWIFT_OUTPUT = ROOT / "daemon" / "Sources" / "HostProtocol" / "Generated" / "HostProtocol.swift"
 TYPESCRIPT_OUTPUT = ROOT / "host" / "src" / "generated" / "host-protocol.ts"
 KNOWN_EXAMPLES = ROOT / "protocol" / "examples" / "known"
 

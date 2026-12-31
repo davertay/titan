@@ -10,6 +10,7 @@ make check-all    # Run every check, including the Swift tests and app build
 make check-tools  # Check that installed tools match the pinned versions
 make build        # Build the entire project
 make test         # Run all tests
+make test-daemon  # Test the daemon package
 make test-scripts # Test the host protocol generator
 make test-host    # Type check and test the host project
 make lint         # Check formatting, comments and the host protocol
@@ -31,20 +32,37 @@ cd core && swift test --filter "CoreTests/MyTest"
 
 ## Architecture
 
-Titan is a macOS desktop app. Two SPM packages consumed by a thin Xcode app target — all
-logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
+Titan is a macOS desktop app and a daemon, with the majority of the code in SPM packages.
+The Xcode project only contains the thin app wrapper.
 
 `titan/`    - root level wrapper
-`core/`     - domain library, no UI
+`core/`     - domain library, no UI, and what the app and daemon share
+`daemon/`   - the daemon, its command-line client, and the Swift side of the host protocol
 `features/` - main app scene and feature modules
 `host/`     - TypeScript project for the Harness Host, run with Bun
 `protocol/` - JSON Schema and example messages for the host protocol
+
+## Daemon
+
+`titand` serves WebSockets with routes `/client` for clients and `/host` for hosts. `titanctl` is a small utility for talking to `titand`. Both are thin executables, the code lives in the SPMs.
+
+```bash
+cd daemon
+swift run titand --generate-token  # Listens on TITAN_PORT, default 8482
+swift run titanctl status          # In another terminal
+```
+
+`TITAN_CLIENT_TOKEN` sets the token for both programs and takes priority. Without it, `--generate-token` keeps a token in `~/Library/Application Support/Titan/client-token`, and clients read it from there. With neither, `titand` refuses to start. Tests must never use the real file: pass a `ClientTokenFile` in a temporary folder, or set `CFFIXED_USER_HOME` for a child process.
+
+`core/` must not gain external dependencies for the daemon's sake: the app should never resolve Hummingbird or SwiftNIO. Never log or print a token.
+
+Client and host tokens are separate, and neither works on the other's path. A host runs an agent with shell tools, so never put the client token in its environment.
 
 ## Key Patterns
 
 **Standalone modules**: One module per major feature in `features/`. A parent feature may import a child feature it composes, one way only (`WorkflowDashboard` imports `WorkflowCard`). Sibling features never import each other, and `App` does the top-level wiring. `PreviewHarness` is not a feature: it holds the support code for `make screenshot`.
 
-**Dependency injection via [swift-dependencies](https://github.com/pointfreeco/swift-dependencies)**: Calendar, current date (`date.now`), and UUID generation are injected via `@Dependency`. Override these in tests using `withDependencies { ... }`.
+**Dependency injection via [swift-dependencies](https://github.com/pointfreeco/swift-dependencies)**: Calendar, current date (`date.now`), clocks, and UUID generation are injected via `@Dependency`. Override these in tests using `withDependencies { ... }`.
 
 **Testing framework**: Uses Swift Testing (`@Test`, `@Suite` macros), not XCTest
 
