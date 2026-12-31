@@ -17,9 +17,12 @@ process.exit((await connection.ended) === "closed" ? 0 : 1);
 
 /** Exits with code 1, once the connection has closed, because the host's state can't be trusted any more. */
 function crash(error: unknown): void {
-  reportUncaught(error);
-  if (!connection) process.exit(1);
-  connection.abort();
+  try {
+    reportUncaught(error);
+  } finally {
+    if (!connection) process.exit(1);
+    connection.abort();
+  }
 }
 
 function readSettingsOrExit(): LaunchSettings {

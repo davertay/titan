@@ -235,6 +235,17 @@ describe("crashing", () => {
     daemon.expectDiagnostics({ severity: "error", message: "Uncaught TypeError", file, line });
   });
 
+  test("closes the connection and exits with code 1 even if reporting the error fails", async () => {
+    const host = launch({ command: fixture("failing-crash-report.ts") });
+    await daemon.next();
+    daemon.send("c1", { type: "sendPrompt", text: "private-content" });
+
+    const { code, stderr } = await host.exit();
+    expect(code).toBe(1);
+    expect(stderr).not.toContain("private-content");
+    expect(daemon.closeCodes).toEqual([1001]);
+  });
+
   test("reaches stderr before the host has connected", async () => {
     const { url, connected } = await listenSilently();
     const host = launch({ command: fixture("crash-on-signal.ts"), url });
