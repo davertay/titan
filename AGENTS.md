@@ -49,12 +49,13 @@ depend on. All logic lives in the packages (Swift 6 language mode, targeting mac
 
 ```bash
 cd daemon
-export TITAN_CLIENT_TOKEN=dev  # Required, and the same for both programs
-swift run titand               # Listens on TITAN_PORT, default 8482
-swift run titanctl status      # In another terminal
+swift run titand --generate-token  # Listens on TITAN_PORT, default 8482
+swift run titanctl status          # In another terminal
 ```
 
-- `ClientProtocol` (`core/`): the messages between clients and the daemon, and the settings both read from the environment.
+`TITAN_CLIENT_TOKEN` sets the token for both programs and takes priority. Without it, `--generate-token` keeps a token in `~/Library/Application Support/Titan/client-token`, and clients read it from there. With neither, `titand` refuses to start. Tests must never use the real file: pass a `ClientTokenFile` in a temporary folder, or set `CFFIXED_USER_HOME` for a child process.
+
+- `ClientProtocol` (`core/`): the messages between clients and the daemon, and the settings and token file both read.
 - `DaemonClient` (`core/`): connects to the daemon and sends queries. `titanctl` uses it, and the app will too.
 - `TitanDaemon` (`daemon/`): the daemon's logic. `Daemon` is the one place that picks implementations. Services take what they need through their initializers, as a role from `Roles.swift`.
 - `titand` and `titanctl` (`daemon/`): thin executables.

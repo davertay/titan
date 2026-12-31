@@ -16,31 +16,32 @@ public struct ConnectionSettings: Hashable, Sendable {
     self.token = token
   }
 
-  public init(environment: [String: String]) throws(ConnectionSettingsError) {
+  /// - Parameter fallbackToken: Finds a token when the environment has none. Not called otherwise.
+  public init(environment: [String: String], fallbackToken: () throws -> ClientToken) throws {
     if let value = environment[Self.portVariable], !value.isEmpty {
-      guard let port = Int(value), (1...65535).contains(port) else { throw .invalidPort(value) }
+      guard let port = Int(value), (1...65535).contains(port) else { throw ConnectionSettingsError.invalidPort(value) }
       self.port = port
     } else {
       self.port = Self.defaultPort
     }
 
-    guard let value = environment[Self.tokenVariable], !value.isEmpty else { throw .missingToken }
-    guard let token = ClientToken(rawValue: value) else { throw .invalidToken }
-    self.token = token
+    if let value = environment[Self.tokenVariable], !value.isEmpty {
+      guard let token = ClientToken(rawValue: value) else { throw ConnectionSettingsError.invalidToken }
+      self.token = token
+    } else {
+      self.token = try fallbackToken()
+    }
   }
 }
 
 public enum ConnectionSettingsError: Error, Hashable, LocalizedError {
   case invalidPort(String)
-  case missingToken
   case invalidToken
 
   public var errorDescription: String? {
     switch self {
     case .invalidPort(let value):
       "\(ConnectionSettings.portVariable) must be a port number from 1 to 65535, but it is \"\(value)\"."
-    case .missingToken:
-      "\(ConnectionSettings.tokenVariable) is not set. Set it to the same token for the daemon and its clients."
     case .invalidToken:
       "\(ConnectionSettings.tokenVariable) can contain only ASCII letters, digits and punctuation, with no spaces."
     }

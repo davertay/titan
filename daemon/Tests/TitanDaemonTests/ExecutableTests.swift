@@ -56,10 +56,39 @@ struct ExecutableTests {
   }
 
   @Test
+  func generatedTokenWorksAcrossRestarts() async throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let tokenFile = ClientTokenFile(url: home.appending(path: "Library/Application Support/Titan/client-token"))
+    var tokens: Set<ClientToken> = []
+
+    for _ in 1...2 {
+      let port = try await freePort()
+      let environment = ["TITAN_PORT": "\(port)", "CFFIXED_USER_HOME": home.path]
+      let titand = try await startTitand(["--generate-token"], port: port, environment: environment)
+      let token = try #require(try tokenFile.read())
+      tokens.insert(token)
+
+      let titanctl = try Executable("titanctl", ["status"], environment: environment)
+      #expect(await titanctl.exitStatus() == 0)
+      let status = titanctl.output()
+      #expect(status.contains("PID       \(titand.pid)\n"))
+      #expect(!status.contains(token.rawValue))
+
+      titand.signal(SIGTERM)
+      #expect(await titand.exitStatus() == 0)
+      #expect(!titand.output().contains(token.rawValue))
+    }
+    #expect(tokens.count == 1)
+  }
+
+  @Test
   func titandRequiresToken() async throws {
     let titand = try Executable("titand", environment: [:])
     #expect(await titand.exitStatus() != 0)
-    #expect(titand.output().contains("TITAN_CLIENT_TOKEN"))
+    let output = titand.output()
+    #expect(output.contains("TITAN_CLIENT_TOKEN"))
+    #expect(output.contains("--generate-token"))
   }
 
   @Test
@@ -91,8 +120,8 @@ struct ExecutableTests {
     try await withDaemon { $0 }
   }
 
-  private func startTitand(port: Int) async throws -> Executable {
-    let titand = try Executable("titand", environment: environment(port: port))
+  private func startTitand(_ arguments: [String] = [], port: Int, environment: [String: String]? = nil) async throws -> Executable {
+    let titand = try Executable("titand", arguments, environment: environment ?? self.environment(port: port))
     while titand.isRunning {
       if let connection = tcpConnection(to: "127.0.0.1", port: port) {
         close(connection)
@@ -106,6 +135,7 @@ struct ExecutableTests {
 }
 
 /// A built program running as a child process. It is killed if the test drops it.
+/// Its home folder doesn't exist unless the environment sets one, so it can't find the user's real token file.
 private final class Executable: Sendable {
   private let process = Process()
   private let pipe = Pipe()
@@ -114,7 +144,8 @@ private final class Executable: Sendable {
   init(_ name: String, _ arguments: [String] = [], environment: [String: String]) throws {
     process.executableURL = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appending(path: name)
     process.arguments = arguments
-    process.environment = environment
+    let missingHome = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).path
+    process.environment = environment.merging(["CFFIXED_USER_HOME": missingHome]) { given, _ in given }
     process.standardOutput = pipe
     process.standardError = pipe
     let (exited, continuation) = AsyncStream<Int32>.makeStream()

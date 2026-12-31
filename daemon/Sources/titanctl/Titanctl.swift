@@ -9,7 +9,7 @@ struct Titanctl: AsyncParsableCommand {
     abstract: "Control the Titan daemon.",
     discussion: """
       Environment:
-        \(ConnectionSettings.tokenVariable)  The daemon's token. Required.
+        \(ConnectionSettings.tokenVariable)  The daemon's token. Default: the token titand --generate-token created.
         \(ConnectionSettings.portVariable)          The daemon's port. Default: \(ConnectionSettings.defaultPort).
       """,
     subcommands: [Status.self]

@@ -10,9 +10,12 @@ public actor DaemonClient {
   private var ending: DaemonClientError?
   private var receiving: Task<Void, Never>?
 
-  /// Connects with the port and token from the environment.
-  public static func connect(environment: [String: String] = ProcessInfo.processInfo.environment) async throws -> DaemonClient {
-    try await DaemonClient(settings: ConnectionSettings(environment: environment))
+  /// Connects with the port and token from the environment. Without a token there, it uses the one in the token file.
+  public static func connect(
+    environment: [String: String] = ProcessInfo.processInfo.environment,
+    tokenFile: ClientTokenFile = .standard
+  ) async throws -> DaemonClient {
+    try await DaemonClient(settings: .forClient(environment: environment, tokenFile: tokenFile))
   }
 
   public init(settings: ConnectionSettings) async throws {
