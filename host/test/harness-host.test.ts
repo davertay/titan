@@ -180,6 +180,21 @@ test("reports a diagnostic on stderr and to the daemon with its source location,
   });
 });
 
+test("a diagnostic before registration reaches only stderr", async () => {
+  const file = "test/fixtures/early-diagnostic.ts";
+  const line = lineOf("reportIssue(", file);
+  const host = launch({ command: fixture("early-diagnostic.ts") });
+  expect(await daemon.next()).toMatchObject({ type: "register" });
+  await daemon.run("c1", { type: "startSession" });
+  daemon.expectDiagnostics();
+  daemon.close(1000);
+
+  expect(await host.exit()).toEqual({
+    code: 0,
+    stderr: `harness-host: warning at ${file}:${line}: too early\n`,
+  });
+});
+
 test("an unexpected diagnostic makes the stub daemon fail the test", async () => {
   await launchAndStartSession("faulty");
   await daemon.run("c2", { type: "sendPrompt", text: "hi" });

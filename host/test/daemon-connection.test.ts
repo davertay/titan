@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { join } from "node:path";
 import { DaemonConnection } from "../src/daemon-connection.ts";
 import { EchoDriver } from "../src/echo-driver.ts";
 import { StubDaemon } from "./stub-daemon.ts";
@@ -89,25 +88,4 @@ test("a driver failure is an error event, and the session stays usable", async (
     { event: { type: "textDelta", text: "hi" } },
     { event: { type: "turnEnd" } },
   ]);
-});
-
-test("a diagnostic before registration reaches only stderr", async () => {
-  const early = new StubDaemon();
-  const host = Bun.spawn(
-    [
-      process.execPath,
-      join(import.meta.dir, "fixtures/early-diagnostic.ts"),
-      ...["--daemon", early.url, "--session", "s1", "--driver", "echo"],
-    ],
-    { env: { TITAN_HOST_TOKEN: token }, stdout: "ignore", stderr: "pipe" },
-  );
-  expect(await early.next()).toMatchObject({ type: "register" });
-  await early.run("c1", { type: "startSession" });
-  early.close(1000);
-
-  expect(await host.exited).toBe(0);
-  expect(await host.stderr.text()).toMatch(
-    /^harness-host: warning at test\/fixtures\/early-diagnostic\.ts:\d+: too early\n$/,
-  );
-  await early.stop();
 });
