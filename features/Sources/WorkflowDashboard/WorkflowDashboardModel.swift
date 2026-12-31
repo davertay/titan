@@ -13,6 +13,9 @@ public final class WorkflowDashboardModel {
   var grouping = WorkflowGrouping.flat
 
   @ObservationIgnored
+  public var onWorkflowTapped: (Workflow.ID) -> Void = { _ in }
+
+  @ObservationIgnored
   @Fetch(WorkflowRowsRequest())
   private var rows: [WorkflowRow] = []
   @ObservationIgnored
@@ -38,7 +41,11 @@ public final class WorkflowDashboardModel {
 
   private func update(with rows: [WorkflowRow]) {
     let updatedCards = rows.map { row in
-      guard let card = cards[row.id] else { return WorkflowCardModel(row: row) }
+      guard let card = cards[row.id] else {
+        return WorkflowCardModel(row: row) { [weak self] in
+          self?.onWorkflowTapped(row.id)
+        }
+      }
       if card.row != row {
         card.row = row
       }

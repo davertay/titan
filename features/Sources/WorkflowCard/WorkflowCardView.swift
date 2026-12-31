@@ -8,20 +8,20 @@ public struct WorkflowCardView: View {
   public static let minimumContainerWidth: CGFloat = 880
 
   let model: WorkflowCardModel
-  let onTapped: () -> Void
 
   @State
   private var isHovered = false
 
   private let shape = RoundedRectangle(cornerRadius: 12, style: .circular)
 
-  public init(model: WorkflowCardModel, onTapped: @escaping () -> Void) {
+  public init(model: WorkflowCardModel) {
     self.model = model
-    self.onTapped = onTapped
   }
 
   public var body: some View {
-    Button(action: onTapped) {
+    Button {
+      model.cardTapped()
+    } label: {
       HStack(spacing: 14) {
         HStack(alignment: .top, spacing: 14) {
           WorkflowIconView(emoji: model.emoji, phaseBar: model.phaseBar, color: model.statusColor)
@@ -60,7 +60,7 @@ public struct WorkflowCardView: View {
 #if DEBUG
   #Preview("Running") {
     let _ = prepareDependencies { $0.date.now = WorkflowRow.previewNow }
-    WorkflowCardView(model: WorkflowCardModel(row: .preview())) {}
+    WorkflowCardView(model: WorkflowCardModel(row: .preview()))
       .padding()
       .frame(width: WorkflowCardView.minimumContainerWidth)
       .foregroundStyle(Palette.ink)
@@ -69,7 +69,7 @@ public struct WorkflowCardView: View {
 
   #Preview("Parked, dark") {
     let _ = prepareDependencies { $0.date.now = WorkflowRow.previewNow }
-    WorkflowCardView(model: WorkflowCardModel(row: .preview(status: .parked))) {}
+    WorkflowCardView(model: WorkflowCardModel(row: .preview(status: .parked)))
       .padding()
       .frame(width: WorkflowCardView.minimumContainerWidth)
       .foregroundStyle(Palette.ink)

@@ -4,9 +4,9 @@ import Foundation
 import Observation
 import SQLiteData
 import Testing
-import WorkflowCard
 import WorkflowDatabase
 
+@testable import WorkflowCard
 @testable import WorkflowDashboard
 
 extension BaseSuite {
@@ -127,6 +127,23 @@ extension BaseSuite {
         try database.write { try Workflow.find(UUID(-1)).delete().execute($0) }
       }
       #expect(removed == nil)
+    }
+
+    @Test
+    func tappingCardReportsItsWorkflow() async throws {
+      try insert(.mock(1, .running), .mock(2, .done))
+      let model = WorkflowDashboardModel()
+      var tapped: [Workflow.ID] = []
+      model.onWorkflowTapped = { tapped.append($0) }
+
+      try #require(findCard(2, in: model)).cardTapped()
+      #expect(tapped == [UUID(-2)])
+
+      try await expectUpdate(of: model, to: [.running: [3, 1], .done: [2]]) {
+        try insert(.mock(3, .running, updated: 1))
+      }
+      try #require(findCard(3, in: model)).cardTapped()
+      #expect(tapped == [UUID(-2), UUID(-3)])
     }
 
     @Test

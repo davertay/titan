@@ -34,6 +34,9 @@ let package = Package(
       dependencies: [
         "App",
         "PreviewHarness",
+        "WorkflowCard",
+        "WorkflowDashboard",
+        "WorkflowDesigner",
         .product(name: "WorkflowDatabase", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
