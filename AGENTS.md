@@ -45,15 +45,7 @@ logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 
 **Testing framework**: Uses Swift Testing (`@Test`, `@Suite` macros), not XCTest
 
-## Host protocol
-
-The daemon and the TypeScript Harness Host exchange the messages defined in `protocol/host-protocol.schema.json`. Read `protocol/README.md` for the message rules before changing it.
-
-After changing the schema, run `make protocol` and commit the result. It runs `scripts/generate-host-protocol.py`, which writes `core/Sources/HostProtocol/Generated/HostProtocol.swift` and `host/src/generated/host-protocol.ts`. Never edit those files by hand. The rest of the `HostProtocol` library in `core/` is handwritten, and so are the decoding helpers in `host/src/json-coding.ts` that the generated TypeScript imports.
-
-Give every new message, command and event type an example in `protocol/examples/known/`. The Swift and TypeScript tests pick up new files automatically.
-
-`make lint` fails if a generated file is out of date or a type has no known example. The check changes no files.
+**Host protocol**: The daemon and the TypeScript Harness Host exchange the messages defined in `protocol/host-protocol.schema.json`. Read `protocol/README.md` for the message rules before changing it.
 
 ## Screenshots
 

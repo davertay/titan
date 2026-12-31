@@ -5,6 +5,8 @@ The messages between the Swift daemon and the TypeScript Harness Host. Each WebS
 - `host-protocol.schema.json` defines the messages, the protocol version and the close code for an unsupported version.
 - `examples/` holds messages that the tests decode and encode.
 
+Give every new message, command and event type an example in `protocol/examples/known/`. The Swift and TypeScript tests pick up new files automatically.
+
 ## Regenerating the types
 
 After changing the schema, run this from the root folder and commit the result:
@@ -17,6 +19,8 @@ It writes both languages from the one schema:
 
 - `core/Sources/HostProtocol/Generated/HostProtocol.swift`
 - `host/src/generated/host-protocol.ts`
+
+Never edit those files by hand. The rest of the `HostProtocol` library in `core/` is handwritten, and so are the decoding helpers in `host/src/json-coding.ts` that the generated TypeScript imports.
 
 `make lint` runs the generator with `--check`, which changes no files. It fails if either file is out of date, or if a message, command or event type has no example in `examples/known/`. CI runs it too.
 
