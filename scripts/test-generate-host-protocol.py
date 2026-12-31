@@ -61,6 +61,21 @@ class SupportedShapes(unittest.TestCase):
         self.assertIn("container.decodeIfPresent(String.self, forKey: .value)", output)
         self.assertIn("container.encodeIfPresent(self.value, forKey: .value)", output)
 
+    def test_object_without_fields(self):
+        output = generate({"Example": {"type": "object", "properties": {}}})
+        self.assertIn(
+            "  public init(from decoder: any Decoder) throws {\n"
+            "    _ = try decoder.container(keyedBy: DynamicCodingKey.self)\n"
+            "  }\n",
+            output,
+        )
+        self.assertIn(
+            "  public func encode(to encoder: any Encoder) throws {\n"
+            "    _ = encoder.container(keyedBy: DynamicCodingKey.self)\n"
+            "  }\n",
+            output,
+        )
+
 
 class TypeScriptShapes(unittest.TestCase):
     def test_field_types(self):
@@ -98,6 +113,18 @@ class TypeScriptShapes(unittest.TestCase):
         self.assertIn("  value?: string;\n", output)
         self.assertIn('...coding.optional(object, "value", coding.string, path)', output)
         self.assertIn('...coding.encodeOptional("value", value.value, (field) => field)', output)
+
+    def test_object_without_fields(self):
+        output = generate_typescript({"Example": {"type": "object", "properties": {}}})
+        self.assertIn("export type Example = {\n};\n", output)
+        self.assertIn(
+            'export function decodeExample(json: JSONValue, path = ""): Example {\n'
+            "  const object = coding.object(json, path);\n"
+            "  return {};\n"
+            "}\n",
+            output,
+        )
+        self.assertIn("export function encodeExample(value: Example): JSONValue {\n  return {};\n}\n", output)
 
     def test_field_name_that_is_not_an_identifier(self):
         schema = {"type": "object", "properties": {"a-b": {"type": "string"}}, "required": ["a-b"]}
