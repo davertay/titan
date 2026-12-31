@@ -48,7 +48,7 @@ struct LocalProcessProvisioner: HostProvisioning {
     } catch {
       throw HostLaunchError.notRun(path: executable.url.path(percentEncoded: false), reason: error.localizedDescription)
     }
-    HostErrorLog(credentials: credentials, logger: logger).drain(stderr.fileHandleForReading)
+    HostErrorLog(token: credentials.token, logger: hostLogger).drain(stderr.fileHandleForReading)
     hostLogger.info("Launched a host", metadata: ["pid": "\(host.pid)"])
     return host
   }

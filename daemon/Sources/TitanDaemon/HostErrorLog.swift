@@ -7,12 +7,13 @@ final class HostErrorLog: Sendable {
   /// A longer line is logged in pieces, so that a host can't fill the daemon's memory.
   static let maxLineLength = 1 << 13
 
-  private let credentials: HostCredentials
+  private let token: HostToken
   private let logger: Logger
   private let pending = Mutex(Data())
 
-  init(credentials: HostCredentials, logger: Logger) {
-    self.credentials = credentials
+  /// - Parameter logger: Must already carry the session ID.
+  init(token: HostToken, logger: Logger) {
+    self.token = token
     self.logger = logger
   }
 
@@ -48,7 +49,7 @@ final class HostErrorLog: Sendable {
   }
 
   private func redact(_ line: Data) -> Data {
-    let token = Data(credentials.token.rawValue.utf8)
+    let token = Data(token.rawValue.utf8)
     var line = line
     while let range = line.range(of: token) {
       line.replaceSubrange(range, with: Data("<token>".utf8))
@@ -58,7 +59,7 @@ final class HostErrorLog: Sendable {
 
   /// The length of the longest incomplete token that `text` ends with.
   private func lengthOfTokenStart(endingIn text: Data) -> Int {
-    let token = credentials.token.rawValue.utf8
+    let token = token.rawValue.utf8
     return (1..<token.count).last { text.suffix($0).elementsEqual(token.prefix($0)) } ?? 0
   }
 
@@ -66,6 +67,6 @@ final class HostErrorLog: Sendable {
     let text = String(decoding: redact(line), as: UTF8.self)
       .trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return }
-    logger.info("Host stderr: \(text)", metadata: ["session": "\(credentials.sessionID)"])
+    logger.info("Host stderr: \(text)")
   }
 }

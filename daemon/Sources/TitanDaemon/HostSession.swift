@@ -34,6 +34,8 @@ actor HostSession: AgentSession {
   init(id: String, clock: any Clock<Duration>, logger: Logger, onEnd: @escaping @Sendable () -> Void) {
     self.id = id
     self.clock = clock
+    var logger = logger
+    logger[metadataKey: "session"] = "\(id)"
     self.logger = logger
     self.onEnd = onEnd
   }
@@ -133,7 +135,7 @@ actor HostSession: AgentSession {
     cancelStartLimits()
     stopHost()
     onEnd()
-    logger.info("Session ended", metadata: ["session": "\(id)", "reason": "\(reason)"])
+    logger.info("Session ended", metadata: ["reason": "\(reason)"])
     commands?.finish()
     starting.continuation.finish(throwing: AgentSessionError.startFailed(reason: reason))
     if case .runningTurn(_, let turn) = previous {
@@ -153,7 +155,7 @@ actor HostSession: AgentSession {
     if hasEnded { return stopHost() }
     Task {
       let exit = await host.waitUntilExit()
-      logger.info("Host exited", metadata: ["session": "\(id)", "reason": "\(exit.reason)"])
+      logger.info("Host exited", metadata: ["reason": "\(exit.reason)"])
       end(reason: exit.reason)
     }
   }
@@ -187,6 +189,6 @@ actor HostSession: AgentSession {
   }
 
   private func logIgnoredMessage() {
-    logger.debug("Ignored an unknown or unexpected message from a host", metadata: ["session": "\(id)"])
+    logger.debug("Ignored an unknown or unexpected message from a host")
   }
 }

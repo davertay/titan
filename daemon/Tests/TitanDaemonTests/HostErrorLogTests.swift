@@ -60,8 +60,9 @@ struct HostErrorLogTests {
   }
 
   private func drain(_ token: HostToken) {
-    HostErrorLog(credentials: HostCredentials(sessionID: "s1", token: token), logger: log.logger)
-      .drain(stderr.fileHandleForReading)
+    var logger = log.logger
+    logger[metadataKey: "session"] = "s1"
+    HostErrorLog(token: token, logger: logger).drain(stderr.fileHandleForReading)
   }
 
   private func write(_ text: some StringProtocol) throws {
