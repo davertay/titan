@@ -39,6 +39,14 @@ jobs:
       - name: Build and test
         run: make test-features
 
+  test-scripts:
+    name: Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test
+        run: make test-scripts
+
   test-host:
     name: Host project
     runs-on: ubuntu-latest

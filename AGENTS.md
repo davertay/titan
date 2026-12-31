@@ -7,6 +7,7 @@ Use the Makefile in the root folder.
 ```bash
 make build        # Build the entire project
 make test         # Run all tests
+make test-scripts # Test the host protocol generator
 make test-host    # Type check and test the host project
 make lint         # Check formatting, comments and the host protocol
 make format       # Fix formatting
