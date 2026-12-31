@@ -32,9 +32,8 @@ cd core && swift test --filter "CoreTests/MyTest"
 
 ## Architecture
 
-Titan is a macOS desktop app and a daemon. The app is a thin Xcode target that consumes the
-`core/` and `features/` SPM packages. The daemon is a third SPM package that the app doesn't
-depend on. All logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
+Titan is a macOS desktop app and a daemon, with the majority of the code in SPM packages.
+The Xcode project only contains the thin app wrapper.
 
 `titan/`    - root level wrapper
 `core/`     - domain library, no UI, and what the app and daemon share
@@ -45,7 +44,7 @@ depend on. All logic lives in the packages (Swift 6 language mode, targeting mac
 
 ## Daemon
 
-`titand` runs in the foreground and serves WebSockets on `127.0.0.1`: `/client` for clients and `/host` for hosts. `titanctl status` prints its version, PID, uptime and how many of each are connected. Add `--json` for scripts.
+`titand` serves WebSockets with routes `/client` for clients and `/host` for hosts. `titanctl` is a small utility for talking to `titand`. Both are thin executables, the code lives in the SPMs.
 
 ```bash
 cd daemon
@@ -54,11 +53,6 @@ swift run titanctl status          # In another terminal
 ```
 
 `TITAN_CLIENT_TOKEN` sets the token for both programs and takes priority. Without it, `--generate-token` keeps a token in `~/Library/Application Support/Titan/client-token`, and clients read it from there. With neither, `titand` refuses to start. Tests must never use the real file: pass a `ClientTokenFile` in a temporary folder, or set `CFFIXED_USER_HOME` for a child process.
-
-- `ClientProtocol` (`core/`): the messages between clients and the daemon, and the settings and token file both read.
-- `DaemonClient` (`core/`): connects to the daemon and sends queries. `titanctl` uses it, and the app will too.
-- `TitanDaemon` (`daemon/`): the daemon's logic. `Daemon` is the one place that picks implementations. Services take what they need through their initializers, as a role from `Roles.swift`.
-- `titand` and `titanctl` (`daemon/`): thin executables.
 
 `core/` must not gain external dependencies for the daemon's sake: the app should never resolve Hummingbird or SwiftNIO. Never log or print a token.
 
