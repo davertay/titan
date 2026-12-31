@@ -5,21 +5,32 @@ import { typeName } from "./json-coding.ts";
 
 type State = "notStarted" | "starting" | "idle" | "runningTurn";
 
+const stillStarting = "the session is still starting";
+const alreadyStarted = "the session has already started";
+
+const startRefusals: Record<Exclude<State, "notStarted">, string> = {
+  starting: stillStarting,
+  idle: alreadyStarted,
+  runningTurn: alreadyStarted,
+};
+
 const promptRefusals: Record<Exclude<State, "idle">, string> = {
   notStarted: "the session hasn't started",
-  starting: "the session is still starting",
+  starting: stillStarting,
   runningTurn: "a turn is already running",
 };
 
 /** Carries out the daemon's commands with a driver, and reports each one as numbered events. */
 export class Session {
+  readonly #driver: Driver;
+  readonly #send: (message: HostMessage) => void;
   #state: State = "notStarted";
   #lastSeq = 0;
 
-  constructor(
-    private readonly driver: Driver,
-    private readonly send: (message: HostMessage) => void,
-  ) {}
+  constructor(driver: Driver, send: (message: HostMessage) => void) {
+    this.#driver = driver;
+    this.#send = send;
+  }
 
   async handle({ id, command }: DaemonMessageCommand): Promise<void> {
     switch (command.type) {
@@ -33,14 +44,11 @@ export class Session {
   }
 
   async #startSession(id: string): Promise<void> {
-    if (this.#state !== "notStarted") {
-      const refusal =
-        this.#state === "starting" ? "the session is still starting" : "the session has already started";
-      return this.#emitError(id, "invalidCommand", refusal);
-    }
+    if (this.#state !== "notStarted")
+      return this.#emitError(id, "invalidCommand", startRefusals[this.#state]);
     this.#state = "starting";
     try {
-      await this.driver.startSession();
+      await this.#driver.startSession();
     } catch (error) {
       this.#state = "notStarted";
       return this.#emitError(id, "driverFailed", describeError(error));
@@ -53,7 +61,7 @@ export class Session {
     if (this.#state !== "idle") return this.#emitError(id, "invalidCommand", promptRefusals[this.#state]);
     this.#state = "runningTurn";
     try {
-      for await (const event of this.driver.sendPrompt(text)) this.#emit(id, event);
+      for await (const event of this.#driver.sendPrompt(text)) this.#emit(id, event);
     } catch (error) {
       this.#state = "idle";
       return this.#emitError(id, "driverFailed", describeError(error));
@@ -68,6 +76,6 @@ export class Session {
 
   #emit(commandId: string, event: HostEvent): void {
     this.#lastSeq += 1;
-    this.send({ type: "event", seq: this.#lastSeq, commandId, event });
+    this.#send({ type: "event", seq: this.#lastSeq, commandId, event });
   }
 }

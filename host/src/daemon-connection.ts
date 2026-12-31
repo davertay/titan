@@ -10,11 +10,12 @@ import {
   unsupportedVersionCloseCode,
 } from "./generated/host-protocol.ts";
 import { DecodingError, typeName } from "./json-coding.ts";
+import type { JSONValue } from "./json-value.ts";
 import type { LaunchSettings } from "./launch-settings.ts";
 import { Session } from "./session.ts";
 
-const connectSeconds = 10;
-const closeMilliseconds = 1000;
+const connectTimeoutMilliseconds = 10_000;
+const closeTimeoutMilliseconds = 1000;
 
 const closeCode = { normal: 1000, goingAway: 1001, invalidData: 1007 };
 
@@ -25,14 +26,13 @@ export class DaemonConnection {
   readonly #ended = Promise.withResolvers<Outcome>();
   readonly #socket: WebSocket;
   readonly #session: Session;
+  readonly #report: (problem: string) => void;
   /** Set once, when the connection starts to end. */
   #outcome: Outcome | undefined;
 
   /** `report` gets each problem as it happens, including the one behind a "failed" outcome. */
-  constructor(
-    { daemon, sessionId, driver, token }: LaunchSettings,
-    private readonly report: (problem: string) => void,
-  ) {
+  constructor({ daemon, sessionId, driver, token }: LaunchSettings, report: (problem: string) => void) {
+    this.#report = report;
     this.#socket = new WebSocket(daemon, { headers: { Authorization: `Bearer ${token}` } });
     this.#session = new Session(driver, (message) => this.#send(message));
     this.#watchConnecting(sessionId);
@@ -52,8 +52,9 @@ export class DaemonConnection {
   #watchConnecting(sessionId: string): void {
     let opened = false;
     const timeout = setTimeout(
-      () => this.#fail(`can't reach the daemon: no answer within ${connectSeconds} seconds`),
-      connectSeconds * 1000,
+      () =>
+        this.#fail(`can't reach the daemon: no answer within ${connectTimeoutMilliseconds / 1000} seconds`),
+      connectTimeoutMilliseconds,
     );
     this.#socket.on("open", () => {
       opened = true;
@@ -88,7 +89,7 @@ export class DaemonConnection {
         this.#session.handle(message).catch((error) => this.#fail(describeError(error)));
         break;
       case "unknown":
-        this.report(`ignored a message of unknown type "${typeName(message.raw)}"`);
+        this.#report(`ignored a message of unknown type "${typeName(message.raw)}"`);
         break;
     }
   }
@@ -107,7 +108,7 @@ export class DaemonConnection {
   }
 
   #fail(problem: string, socketCode?: number): void {
-    if (!this.#outcome) this.report(problem);
+    if (!this.#outcome) this.#report(problem);
     this.#end("failed", socketCode);
   }
 
@@ -118,7 +119,7 @@ export class DaemonConnection {
     const finish = () => this.#ended.resolve(outcome);
     if (this.#socket.readyState !== WebSocket.OPEN) return finish();
     this.#socket.on("close", finish);
-    setTimeout(finish, closeMilliseconds);
+    setTimeout(finish, closeTimeoutMilliseconds);
     this.#socket.close(socketCode);
   }
 }
@@ -126,7 +127,7 @@ export class DaemonConnection {
 /** Throws errors that never quote the message's content. */
 function decode(data: WebSocket.RawData, isBinary: boolean): DaemonMessage {
   if (isBinary) throw new DecodingError("", "expected a text frame, got a binary frame");
-  let json;
+  let json: JSONValue;
   try {
     json = JSON.parse(data.toString());
   } catch {
