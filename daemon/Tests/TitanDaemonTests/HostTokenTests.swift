@@ -1,5 +1,4 @@
 import CustomDump
-import Logging
 import Testing
 
 @testable import TitanDaemon
@@ -36,9 +35,4 @@ struct HostTokenTests {
     customDump(HostCredentials(sessionID: "s1", token: testHostToken), to: &printed)
     #expect(!printed.contains(testHostToken.rawValue))
   }
-}
-
-/// A session that waits for its host.
-func idleHostSession(id: String = "s1") -> HostSession {
-  HostSession(id: id, clock: ContinuousClock(), logger: Logger(label: "test") { _ in SwiftLogNoOpLogHandler() }, onEnd: {})
 }
