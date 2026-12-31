@@ -7,7 +7,6 @@ let package = Package(
   platforms: [.macOS(.v15)],
   products: [
     .library(name: "Core", targets: ["Core"]),
-    .library(name: "HostProtocol", targets: ["HostProtocol"]),
     .library(name: "WorkflowDatabase", targets: ["WorkflowDatabase"]),
   ],
   dependencies: [
@@ -27,15 +26,6 @@ let package = Package(
       dependencies: [
         "Core",
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
-        .product(name: "CustomDump", package: "swift-custom-dump"),
-      ]
-    ),
-
-    .target(name: "HostProtocol"),
-    .testTarget(
-      name: "HostProtocolTests",
-      dependencies: [
-        "HostProtocol",
         .product(name: "CustomDump", package: "swift-custom-dump"),
       ]
     ),

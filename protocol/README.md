@@ -17,10 +17,10 @@ make protocol
 
 It writes both languages from the one schema:
 
-- `core/Sources/HostProtocol/Generated/HostProtocol.swift`
+- `daemon/Sources/HostProtocol/Generated/HostProtocol.swift`
 - `host/src/generated/host-protocol.ts`
 
-Never edit those files by hand. The rest of the `HostProtocol` library in `core/` is handwritten, and so are the decoding helpers in `host/src/json-coding.ts` that the generated TypeScript imports.
+Never edit those files by hand. The rest of the `HostProtocol` library in `daemon/` is handwritten, and so are the decoding helpers in `host/src/json-coding.ts` that the generated TypeScript imports.
 
 `make lint` runs the generator with `--check`, which changes no files. It fails if either file is out of date, or if a message, command or event type has no example in `examples/known/`. CI runs it too.
 

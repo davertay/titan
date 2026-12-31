@@ -10,6 +10,7 @@ make check-all    # Run every check, including the Swift tests and app build
 make check-tools  # Check that installed tools match the pinned versions
 make build        # Build the entire project
 make test         # Run all tests
+make test-daemon  # Test the daemon package
 make test-scripts # Test the host protocol generator
 make test-host    # Type check and test the host project
 make lint         # Check formatting, comments and the host protocol
@@ -31,11 +32,13 @@ cd core && swift test --filter "CoreTests/MyTest"
 
 ## Architecture
 
-Titan is a macOS desktop app. Two SPM packages consumed by a thin Xcode app target — all
-logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
+Titan is a macOS desktop app and a daemon. The app is a thin Xcode target that consumes the
+`core/` and `features/` SPM packages. The daemon is a third SPM package that the app doesn't
+depend on. All logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 
 `titan/`    - root level wrapper
 `core/`     - domain library, no UI
+`daemon/`   - Swift side of the host protocol
 `features/` - main app scene and feature modules
 `host/`     - TypeScript project for the Harness Host, run with Bun
 `protocol/` - JSON Schema and example messages for the host protocol
