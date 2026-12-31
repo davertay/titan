@@ -9,7 +9,7 @@ struct URLSessionSocket: DaemonSocket {
   static func connect(_ settings: ConnectionSettings) async throws -> any DaemonSocket {
     var components = URLComponents()
     components.scheme = "ws"
-    components.host = "127.0.0.1"
+    components.host = ConnectionSettings.address
     components.port = settings.port
     components.path = ConnectionSettings.clientPath
     guard let url = components.url else { throw DaemonClientError.unreachable(port: settings.port) }

@@ -9,7 +9,6 @@ import ServiceLifecycle
 
 /// Serves the WebSockets that clients and hosts connect to, on the loopback address only.
 struct ConnectionServer: Service {
-  private static let address = "127.0.0.1"
   private static let hostPath = "/host"
   private static let maxMessageSize = 1 << 16
   private static let closeTimeoutSeconds: Int64 = 3
@@ -27,7 +26,7 @@ struct ConnectionServer: Service {
     let application = Application(
       router: httpRouter(),
       server: webSocketServer(),
-      configuration: ApplicationConfiguration(address: .hostname(Self.address, port: port)),
+      configuration: ApplicationConfiguration(address: .hostname(ConnectionSettings.address, port: port)),
       onServerRunning: { channel in await onRunning(channel.localAddress?.port ?? port) },
       logger: logger
     )
