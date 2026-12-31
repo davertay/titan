@@ -21,6 +21,9 @@ updates:
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
+    ignore:
+      # Must match the Bun version in packageManager; bump both together.
+      - dependency-name: "@types/bun"
 
   - package-ecosystem: "github-actions"
     directory: "/"
