@@ -21,9 +21,9 @@ public enum DaemonClientError: Error, Hashable, LocalizedError {
     case .unexpectedResponse(let port, let status):
       "The server on port \(port) answered with HTTP status \(status). It may not be the Titan daemon."
     case .disconnected:
-      "The Titan daemon closed the connection before it replied."
+      "The Titan daemon closed the connection before it finished replying."
     case .refused(let code, let message):
-      "The Titan daemon refused the request (\(code.rawValue)): \(message)"
+      "The Titan daemon couldn't complete the request (\(code.rawValue)): \(message)"
     case .unexpectedReply:
       "The Titan daemon sent a reply this client doesn't understand."
     }

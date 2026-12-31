@@ -122,6 +122,8 @@ struct ConnectionServerTests {
       let failures: [(request: String, id: String?, code: ErrorCode)] = [
         (#"{"type":"query","id":"q1","query":{"type":"later"}}"#, "q1", .unsupported),
         (#"{"type":"later","id":"q2"}"#, "q2", .unsupported),
+        (#"{"type":"command","id":"c1","command":{"type":"later"}}"#, "c1", .unsupported),
+        (#"{"type":"command","id":"c2","command":{"type":"sendPrompt"}}"#, "c2", .invalid),
         (#"{"type":"query","id":"q3"}"#, "q3", .invalid),
         ("not json", nil, .invalid),
       ]

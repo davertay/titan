@@ -80,15 +80,23 @@ struct ConnectionServer: Service {
     }
   }
 
+  /// Handles requests side by side, so that a long turn doesn't hold up the others.
   private func serveClient(_ inbound: WebSocketInboundStream, _ outbound: WebSocketOutboundWriter) async throws {
-    for try await message in inbound.messages(maxSize: Self.maxMessageSize) {
-      let reply =
-        switch message {
-        case .text(let text): clientHandler.reply(to: text)
-        case .binary: ClientReply.error(.init(id: nil, code: .invalid, message: "Send messages as text frames."))
-        }
+    let send: ClientRequestHandler.Send = { reply in
       let data = try JSONEncoder().encode(reply)
       try await outbound.write(.text(String(decoding: data, as: UTF8.self)))
+    }
+    try await withThrowingDiscardingTaskGroup { group in
+      for try await message in inbound.messages(maxSize: Self.maxMessageSize) {
+        group.addTask {
+          // Sending fails only once the connection is ending, which also ends the loop.
+          switch message {
+          case .text(let text): try? await clientHandler.handle(text, send: send)
+          case .binary: try? await send(.error(.init(id: nil, code: .invalid, message: "Send messages as text frames.")))
+          }
+        }
+      }
+      group.cancelAll()
     }
   }
 

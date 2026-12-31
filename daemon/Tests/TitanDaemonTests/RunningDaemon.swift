@@ -10,12 +10,13 @@ let testHostToken = HostToken(rawValue: "host-token")!
 /// Runs a daemon on a free port for the length of `body`, then shuts it down and waits for it to stop.
 func withDaemon<Result: Sendable>(
   hostTokens: any HostTokenStoring = InMemoryHostTokenStore(),
+  launcher: any AgentSessionLaunching = FakeSessionLauncher(),
   _ body: (Int) async throws -> Result
 ) async throws -> Result {
   let (ports, continuation) = AsyncStream<Int>.makeStream()
   let logger = Logger(label: "test") { _ in SwiftLogNoOpLogHandler() }
   let settings = ConnectionSettings(port: 0, token: testToken)
-  let daemon = Daemon(settings: settings, hostTokens: hostTokens, logger: logger) { continuation.yield($0) }
+  let daemon = Daemon(settings: settings, hostTokens: hostTokens, launcher: launcher, logger: logger) { continuation.yield($0) }
   let group = ServiceGroup(services: [daemon], logger: logger)
   let running = Task {
     defer { continuation.finish() }

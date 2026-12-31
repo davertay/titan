@@ -1,16 +1,28 @@
 /// A message from the daemon to a client.
 public enum ClientReply: Codable, Hashable, Sendable {
+  case update(Update)
   case reply(Reply)
   /// The connection stays open.
   case error(Failure)
   /// A `type` this version doesn't know.
   case unknown(type: String)
 
+  /// The next piece of a prompt's reply.
+  public struct Update: Codable, Hashable, Sendable {
+    public var id: String
+    public var text: String
+
+    public init(id: String, text: String) {
+      self.id = id
+      self.text = text
+    }
+  }
+
   public struct Reply: Codable, Hashable, Sendable {
     public var id: String
-    public var result: QueryResult
+    public var result: RequestResult
 
-    public init(id: String, result: QueryResult) {
+    public init(id: String, result: RequestResult) {
       self.id = id
       self.result = result
     }
@@ -36,6 +48,7 @@ public enum ClientReply: Codable, Hashable, Sendable {
   public init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     switch try container.decode(String.self, forKey: .type) {
+    case "update": self = .update(try Update(from: decoder))
     case "reply": self = .reply(try Reply(from: decoder))
     case "error": self = .error(try Failure(from: decoder))
     case let type: self = .unknown(type: type)
@@ -45,6 +58,9 @@ public enum ClientReply: Codable, Hashable, Sendable {
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     switch self {
+    case .update(let update):
+      try container.encode("update", forKey: .type)
+      try update.encode(to: encoder)
     case .reply(let reply):
       try container.encode("reply", forKey: .type)
       try reply.encode(to: encoder)
@@ -69,10 +85,19 @@ public struct ErrorCode: RawRepresentable, Codable, Hashable, Sendable {
   public static let unsupported = Self(rawValue: "unsupported")
   /// The request isn't a well-formed message.
   public static let invalid = Self(rawValue: "invalid")
+  /// No session with this ID is running. It may have ended.
+  public static let unknownSession = Self(rawValue: "unknownSession")
+  /// The session is still running an earlier prompt.
+  public static let busySession = Self(rawValue: "busySession")
+  public static let launchFailed = Self(rawValue: "launchFailed")
+  /// Updates may have been sent before the turn failed.
+  public static let turnFailed = Self(rawValue: "turnFailed")
 }
 
-public enum QueryResult: Codable, Hashable, Sendable {
+public enum RequestResult: Codable, Hashable, Sendable {
   case status(DaemonStatus)
+  case sessionStarted(SessionStarted)
+  case turnCompleted
   case unknown(type: String)
 
   private enum CodingKeys: String, CodingKey {
@@ -83,6 +108,8 @@ public enum QueryResult: Codable, Hashable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     switch try container.decode(String.self, forKey: .type) {
     case "status": self = .status(try DaemonStatus(from: decoder))
+    case "sessionStarted": self = .sessionStarted(try SessionStarted(from: decoder))
+    case "turnCompleted": self = .turnCompleted
     case let type: self = .unknown(type: type)
     }
   }
@@ -93,9 +120,26 @@ public enum QueryResult: Codable, Hashable, Sendable {
     case .status(let status):
       try container.encode("status", forKey: .type)
       try status.encode(to: encoder)
+    case .sessionStarted(let session):
+      try container.encode("sessionStarted", forKey: .type)
+      try session.encode(to: encoder)
+    case .turnCompleted:
+      try container.encode("turnCompleted", forKey: .type)
     case .unknown(let type):
       try container.encode(type, forKey: .type)
     }
+  }
+}
+
+public struct SessionStarted: Codable, Hashable, Sendable {
+  public var sessionID: String
+
+  public init(sessionID: String) {
+    self.sessionID = sessionID
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case sessionID = "sessionId"
   }
 }
 

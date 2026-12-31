@@ -7,8 +7,11 @@ From this folder:
 ```bash
 swift run titand --generate-token  # Listens on TITAN_PORT, default 8482
 swift run titanctl status          # In another terminal
+swift run titanctl prompt "hi"     # Add --session <id> to continue a session
 ```
 
 `TITAN_CLIENT_TOKEN` sets the token for both programs and takes priority. Without it, `--generate-token` keeps a token in `~/Library/Application Support/Titan/client-token`, and clients read it from there. With neither, `titand` refuses to start.
+
+`titand` can't launch hosts yet, so it refuses to start sessions. Tests use `FakeSessionLauncher` instead.
 
 The token rules in the root `AGENTS.md` apply here.

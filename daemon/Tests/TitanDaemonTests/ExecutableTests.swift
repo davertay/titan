@@ -64,7 +64,7 @@ struct ExecutableTests {
   func statusReportsDroppedConnection(arguments: [String]) async throws {
     let server = try DroppingServer()
     let port = try await server.start()
-    try await expectFailure(arguments, environment: testEnvironment(port: port), message: "The Titan daemon closed the connection before it replied.")
+    try await expectFailure(arguments, environment: testEnvironment(port: port), message: "The Titan daemon closed the connection before it finished replying.")
     #expect(server.receivedMessages == 1)
   }
 
@@ -87,6 +87,19 @@ struct ExecutableTests {
     for token in [testToken.rawValue, testHostToken.rawValue] {
       #expect(await upgradeStatus(path: "/host", port: port, authorization: "Bearer \(token)") == 401)
     }
+    titand.signal(SIGTERM)
+    #expect(await titand.exitStatus() == 0)
+  }
+
+  @Test
+  func titandRefusesToStartSessions() async throws {
+    let port = try freePort()
+    let titand = try await startTitand(port: port)
+    try await expectFailure(
+      ["prompt", "hi"],
+      environment: testEnvironment(port: port),
+      message: "The Titan daemon couldn't complete the request (launchFailed): This version of the daemon can't launch hosts."
+    )
     titand.signal(SIGTERM)
     #expect(await titand.exitStatus() == 0)
   }
