@@ -4,6 +4,7 @@ import DaemonClient
 import DependenciesTestSupport
 import Foundation
 import Testing
+import TitanDaemon
 
 @testable import titanctl
 
@@ -22,7 +23,7 @@ struct ExecutableTests {
     let titanctl = try Executable("titanctl", ["status"], environment: environment(port: port))
     #expect(await titanctl.exitStatus() == 0)
     let output = titanctl.output().stdout
-    #expect(output.contains("Version   0.1.0\n"))
+    #expect(output.contains("Version   \(Daemon.version)\n"))
     #expect(output.contains("PID       \(titand.pid)\n"))
     #expect(output.contains(/Uptime    \d+s\n/))
     #expect(output.contains("Clients   1\n"))
@@ -42,7 +43,7 @@ struct ExecutableTests {
     let output = titanctl.output()
     #expect(output.stderr.isEmpty)
     let status = try JSONDecoder().decode(DaemonStatus.self, from: Data(output.stdout.utf8))
-    expectNoDifference(status, DaemonStatus(version: "0.1.0", pid: Int(titand.pid), uptime: status.uptime, clients: 1, hosts: 0))
+    expectNoDifference(status, DaemonStatus(version: Daemon.version, pid: Int(titand.pid), uptime: status.uptime, clients: 1, hosts: 0))
   }
 
   @Test(arguments: [["status"], ["status", "--json"]])
