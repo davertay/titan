@@ -2,6 +2,7 @@ import Dependencies
 import Foundation
 import Observation
 import SwiftUI
+import WindowData
 import WorkflowDatabase
 
 @MainActor
@@ -41,7 +42,9 @@ public final class WorkflowCardModel: Identifiable {
 
   var hasDashedBorder: Bool { row.workflow.status == .parked }
 
-  func cardTapped() {}
+  func cardTapped(openWindow: (DesignerWindowData) -> Void) {
+    openWindow(DesignerWindowData(workflowID: row.id))
+  }
 
   func pullRequestLinkTapped() {}
 }

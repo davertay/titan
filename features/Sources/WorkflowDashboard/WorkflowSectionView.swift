@@ -2,19 +2,21 @@ import Dependencies
 import Design
 import SwiftUI
 import WorkflowCard
+import WorkflowDatabase
 
 struct WorkflowSectionView: View {
   let section: WorkflowSection
-  let onChevronTapped: () -> Void
+  let model: WorkflowDashboardModel
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       WorkflowSectionHeaderView(
         title: section.title,
         count: section.cards.count,
-        color: section.status.color,
-        onChevronTapped: onChevronTapped
-      )
+        color: section.status.color
+      ) {
+        model.sectionChevronTapped(section.status)
+      }
       if section.cards.isEmpty {
         Text("Nothing here.")
           .font(.system(size: 14))
@@ -33,10 +35,21 @@ struct WorkflowSectionView: View {
 
 #if DEBUG
   #Preview {
+    let model = try! withDependencies {
+      try $0.bootstrapDatabase()
+    } operation: {
+      WorkflowDashboardModel()
+    }
     let _ = prepareDependencies { $0.date.now = WorkflowRow.previewNow }
     VStack(spacing: 28) {
-      WorkflowSectionView(section: WorkflowSection(status: .running, cards: [WorkflowCardModel(row: .preview())])) {}
-      WorkflowSectionView(section: WorkflowSection(status: .parked, cards: [])) {}
+      WorkflowSectionView(
+        section: WorkflowSection(status: .running, cards: [WorkflowCardModel(row: .preview())]),
+        model: model
+      )
+      WorkflowSectionView(
+        section: WorkflowSection(status: .parked, cards: []),
+        model: model
+      )
     }
     .padding()
     .frame(width: WorkflowCardView.minimumContainerWidth)

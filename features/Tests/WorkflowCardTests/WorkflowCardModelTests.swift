@@ -1,5 +1,6 @@
 import Design
 import Testing
+import WindowData
 import WorkflowDatabase
 
 @testable import WorkflowCard
@@ -54,6 +55,14 @@ struct WorkflowCardModelTests {
     let model = WorkflowCardModel(row: .preview(status: status))
     #expect(model.tint == tint)
     #expect(model.hasDashedBorder == hasDashedBorder)
+  }
+
+  @Test
+  func tappingCardOpensItsDesigner() {
+    let model = WorkflowCardModel(row: .preview())
+    var opened: [DesignerWindowData] = []
+    model.cardTapped { opened.append($0) }
+    #expect(opened == [DesignerWindowData(workflowID: model.row.id)])
   }
 
   @Test

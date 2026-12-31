@@ -16,9 +16,7 @@ public struct WorkflowDashboardView: View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 28) {
         ForEach(model.sections) { section in
-          WorkflowSectionView(section: section) {
-            model.sectionChevronTapped(section.status)
-          }
+          WorkflowSectionView(section: section, model: model)
         }
       }
       .frame(maxWidth: 1180)
