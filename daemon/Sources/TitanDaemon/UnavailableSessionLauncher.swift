@@ -1,11 +1,7 @@
-import Foundation
-
 struct UnavailableSessionLauncher: AgentSessionLaunching {
-  func start() async throws -> any AgentSession {
-    throw LaunchingUnavailable()
-  }
+  let error: any Error
 
-  private struct LaunchingUnavailable: LocalizedError {
-    var errorDescription: String? { "This version of the daemon can't launch hosts." }
+  func start() async throws -> any AgentSession {
+    throw error
   }
 }

@@ -8,7 +8,7 @@ import NIOCore
 import ServiceLifecycle
 
 struct ConnectionServer: Service {
-  private static let hostPath = "/host"
+  static let hostPath = "/host"
   private static let maxMessageSize = 1 << 16
   private static let closeTimeoutSeconds: Int64 = 3
 

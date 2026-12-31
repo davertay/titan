@@ -12,8 +12,9 @@ struct Titand: AsyncParsableCommand {
     abstract: "Run the Titan daemon in the foreground.",
     discussion: """
       Environment:
-        \(ConnectionSettings.tokenVariable)  The token clients must present. Required without --generate-token.
-        \(ConnectionSettings.portVariable)          The port to listen on. Default: \(ConnectionSettings.defaultPort).
+        \(ConnectionSettings.tokenVariable)     The token clients must present. Required without --generate-token.
+        \(ConnectionSettings.portVariable)             The port to listen on. Default: \(ConnectionSettings.defaultPort).
+        \(Daemon.hostExecutableVariable)  The compiled Harness Host. Default: harness-host next to titand.
       """,
     version: Daemon.version
   )
@@ -22,10 +23,11 @@ struct Titand: AsyncParsableCommand {
   var generateToken = false
 
   func run() async throws {
-    let settings = try ConnectionSettings.forDaemon(environment: ProcessInfo.processInfo.environment, generateToken: generateToken)
+    let environment = ProcessInfo.processInfo.environment
+    let settings = try ConnectionSettings.forDaemon(environment: environment, generateToken: generateToken)
     let logger = Logger(label: "titand")
     let group = ServiceGroup(
-      services: [Daemon(settings: settings, logger: logger)],
+      services: [Daemon(settings: settings, environment: environment, logger: logger)],
       gracefulShutdownSignals: [.sigint, .sigterm],
       logger: logger
     )

@@ -1,4 +1,4 @@
-.PHONY: help check-tools build app daemon host test test-app test-core test-daemon test-host test-scripts lint format protocol screenshot
+.PHONY: help check-tools build app daemon host test test-app test-core test-daemon test-host test-scripts run-daemon lint format protocol screenshot
 
 help:
 	@echo "make check-tools - check that installed tools match the pinned versions"
@@ -6,10 +6,11 @@ help:
 	@echo "make app - build the Xcode app"
 	@echo "make daemon - build titand and titanctl"
 	@echo "make host - compile the Harness Host to host/dist/harness-host"
+	@echo "make run-daemon - compile the host and run titand with TITAN_HOST_EXECUTABLE set to it"
 	@echo "make test - run all tests"
 	@echo "make test-app - test the features package"
 	@echo "make test-core - test the core package"
-	@echo "make test-daemon - test the daemon package"
+	@echo "make test-daemon - compile the host and test the daemon package"
 	@echo "make test-scripts - test the host protocol generator"
 	@echo "make test-host - compile, type check and test the host project"
 	@echo "make lint - check formatting, comments and the host protocol"
@@ -36,6 +37,9 @@ daemon:
 host: check-tools
 	cd host && bun install --frozen-lockfile && bun run build
 
+run-daemon: host
+	cd daemon && TITAN_HOST_EXECUTABLE="$(CURDIR)/host/dist/harness-host" swift run titand --generate-token
+
 test: test-app test-core test-daemon test-host test-scripts
 
 test-app:
@@ -44,7 +48,7 @@ test-app:
 test-core:
 	cd core && swift test
 
-test-daemon:
+test-daemon: host
 	cd daemon && swift test
 
 test-scripts:

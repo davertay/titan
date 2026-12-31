@@ -4,8 +4,8 @@ import DaemonClient
 import DependenciesTestSupport
 import Foundation
 import Testing
-import TitanDaemon
 
+@testable import TitanDaemon
 @testable import titanctl
 
 @Suite(
@@ -91,17 +91,28 @@ struct ExecutableTests {
     #expect(await titand.exitStatus() == 0)
   }
 
-  @Test
-  func titandRefusesToStartSessions() async throws {
+  @Test(arguments: [nil, "/missing/harness-host"])
+  func titandRunsWithoutHost(path: String?) async throws {
     let port = try freePort()
-    let titand = try await startTitand(port: port)
+    var environment = testEnvironment(port: port)
+    environment["TITAN_HOST_EXECUTABLE"] = path
+    let titand = try await startTitand(port: port, environment: environment)
+
+    let status = try Executable("titanctl", ["status"], environment: testEnvironment(port: port))
+    #expect(await status.exitStatus() == 0)
+
+    let reason = path.map { HostExecutableError.unusable(path: $0) } ?? .missing
+    #expect(reason.localizedDescription.contains("TITAN_HOST_EXECUTABLE"))
     try await expectFailure(
       ["prompt", "hi"],
       environment: testEnvironment(port: port),
-      message: "The Titan daemon couldn't complete the request (launchFailed): This version of the daemon can't launch hosts."
+      message: "The Titan daemon couldn't complete the request (launchFailed): \(reason.localizedDescription)"
     )
+
     titand.signal(SIGTERM)
     #expect(await titand.exitStatus() == 0)
+    let warning = titand.output().all.split(separator: "\n").first { $0.contains("warning") }
+    #expect(warning?.contains("TITAN_HOST_EXECUTABLE") == true)
   }
 
   @Test
@@ -167,18 +178,5 @@ struct ExecutableTests {
     let output = titanctl.output()
     #expect(output.stdout.isEmpty)
     #expect(output.stderr.hasPrefix("Error: \(message)"))
-  }
-
-  private func startTitand(_ arguments: [String] = [], port: Int, environment: [String: String]? = nil) async throws -> Executable {
-    let titand = try Executable("titand", arguments, environment: environment ?? testEnvironment(port: port))
-    while titand.isRunning {
-      if let connection = tcpConnection(to: "127.0.0.1", port: port) {
-        close(connection)
-        return titand
-      }
-      try await Task.sleep(for: .milliseconds(20))
-    }
-    Issue.record("titand stopped early: \(titand.output().all)")
-    throw CancellationError()
   }
 }

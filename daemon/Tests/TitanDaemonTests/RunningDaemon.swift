@@ -14,9 +14,21 @@ func withDaemon<Result: Sendable>(
   logger: Logger = Logger(label: "test") { _ in SwiftLogNoOpLogHandler() },
   _ body: (Int) async throws -> Result
 ) async throws -> Result {
+  try await withRunningDaemon(logger: logger) { settings, onRunning in
+    Daemon(settings: settings, hostTokens: hostTokens, launcher: launcher, logger: logger, onRunning: onRunning)
+  } body: { port in
+    try await body(port)
+  }
+}
+
+/// Like `withDaemon`, for a daemon that the test makes itself. It must use the settings and callback it is given.
+func withRunningDaemon<Result: Sendable>(
+  logger: Logger,
+  makeDaemon: (ConnectionSettings, @escaping @Sendable (Int) async -> Void) -> Daemon,
+  body: (Int) async throws -> Result
+) async throws -> Result {
   let (ports, continuation) = AsyncStream<Int>.makeStream()
-  let settings = ConnectionSettings(port: 0, token: testToken)
-  let daemon = Daemon(settings: settings, hostTokens: hostTokens, launcher: launcher, logger: logger) { continuation.yield($0) }
+  let daemon = makeDaemon(ConnectionSettings(port: 0, token: testToken)) { continuation.yield($0) }
   let group = ServiceGroup(services: [daemon], logger: logger)
   let running = Task {
     defer { continuation.finish() }

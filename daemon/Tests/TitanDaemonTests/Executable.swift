@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 
 func testEnvironment(port: Int) -> [String: String] {
   ["TITAN_PORT": "\(port)", "TITAN_CLIENT_TOKEN": testToken.rawValue]
@@ -67,4 +68,18 @@ final class Executable: Sendable {
     var stderr: String
     var all: String { stdout + stderr }
   }
+}
+
+/// Starts `titand` and waits until it accepts connections.
+func startTitand(_ arguments: [String] = [], port: Int, environment: [String: String]? = nil) async throws -> Executable {
+  let titand = try Executable("titand", arguments, environment: environment ?? testEnvironment(port: port))
+  while titand.isRunning {
+    if let connection = tcpConnection(to: "127.0.0.1", port: port) {
+      close(connection)
+      return titand
+    }
+    try await Task.sleep(for: .milliseconds(20))
+  }
+  Issue.record("titand stopped early: \(titand.output().all)")
+  throw CancellationError()
 }
