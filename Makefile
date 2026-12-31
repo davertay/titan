@@ -11,7 +11,7 @@ help:
 	@echo "make test-daemon - test the daemon package"
 	@echo "make test-features - test the features package"
 	@echo "make test-scripts - test the host protocol generator"
-	@echo "make test-host - type check, compile and test the host project"
+	@echo "make test-host - compile, type check and test the host project"
 	@echo "make lint - check formatting, comments and the host protocol"
 	@echo "make format - fix formatting in place"
 	@echo "make protocol - regenerate the host protocol types from the schema"

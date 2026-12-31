@@ -13,7 +13,7 @@ make build-host   # Compile the Harness Host to host/dist/harness-host
 make test         # Run all tests
 make test-daemon  # Test the daemon package
 make test-scripts # Test the host protocol generator
-make test-host    # Type check, compile and test the host project
+make test-host    # Compile, type check and test the host project
 make lint         # Check formatting, comments and the host protocol
 make format       # Fix formatting
 make protocol     # Regenerate the host protocol types from the schema
