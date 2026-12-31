@@ -11,10 +11,10 @@ let testHostToken = HostToken(rawValue: "host-token")!
 func withDaemon<Result: Sendable>(
   hostTokens: any HostTokenStoring = InMemoryHostTokenStore(),
   launcher: any AgentSessionLaunching = FakeSessionLauncher(),
+  logger: Logger = Logger(label: "test") { _ in SwiftLogNoOpLogHandler() },
   _ body: (Int) async throws -> Result
 ) async throws -> Result {
   let (ports, continuation) = AsyncStream<Int>.makeStream()
-  let logger = Logger(label: "test") { _ in SwiftLogNoOpLogHandler() }
   let settings = ConnectionSettings(port: 0, token: testToken)
   let daemon = Daemon(settings: settings, hostTokens: hostTokens, launcher: launcher, logger: logger) { continuation.yield($0) }
   let group = ServiceGroup(services: [daemon], logger: logger)

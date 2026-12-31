@@ -32,6 +32,7 @@ let package = Package(
     .target(
       name: "TitanDaemon",
       dependencies: [
+        "HostProtocol",
         .product(name: "ClientProtocol", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Hummingbird", package: "hummingbird"),
@@ -40,6 +41,7 @@ let package = Package(
         .product(name: "Logging", package: "swift-log"),
         .product(name: "NIOCore", package: "swift-nio"),
         .product(name: "NIOHTTP1", package: "swift-nio"),
+        .product(name: "NIOWebSocket", package: "swift-nio"),
         .product(name: "ServiceLifecycle", package: "swift-service-lifecycle"),
       ]
     ),
@@ -64,6 +66,7 @@ let package = Package(
     .testTarget(
       name: "TitanDaemonTests",
       dependencies: [
+        "HostProtocol",
         "TitanDaemon",
         "titanctl",
         "titand",

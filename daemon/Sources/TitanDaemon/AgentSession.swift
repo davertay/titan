@@ -24,12 +24,14 @@ enum AgentEvent: Hashable, Sendable {
 }
 
 enum AgentSessionError: Error, Hashable, LocalizedError {
+  case startFailed(reason: String)
   case busy
   case turnFailed(reason: String)
   case ended(reason: String)
 
   var errorDescription: String? {
     switch self {
+    case .startFailed(let reason): "The session couldn't start: \(reason)"
     case .busy: "The session is still working on an earlier prompt."
     case .turnFailed(let reason): "The turn failed: \(reason)"
     case .ended(let reason): "The session ended: \(reason)"

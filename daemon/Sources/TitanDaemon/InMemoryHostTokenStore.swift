@@ -1,13 +1,17 @@
 import Synchronization
 
 final class InMemoryHostTokenStore: HostTokenStoring {
-  private let tokens = Mutex<Set<HostToken>>([])
+  private let sessions = Mutex<[HostToken: HostSession]>([:])
 
-  func add(_ token: HostToken) {
-    tokens.withLock { _ = $0.insert(token) }
+  func add(_ token: HostToken, for session: HostSession) {
+    sessions.withLock { $0[token] = session }
   }
 
-  func isAuthorized(_ token: String) -> Bool {
-    tokens.withLock { $0 }.contains { $0.matches(token) }
+  func revoke(_ token: HostToken) {
+    sessions.withLock { $0[token] = nil }
+  }
+
+  func session(for token: String) -> HostSession? {
+    sessions.withLock { $0 }.first { $0.key.matches(token) }?.value
   }
 }
