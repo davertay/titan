@@ -1,0 +1,9 @@
+{
+  "type": "command",
+  "id": "c1",
+  "command": {
+    "type": [
+      "startSession"
+    ]
+  }
+}

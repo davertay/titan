@@ -1,0 +1,10 @@
+{
+  "type": "event",
+  "seq": 4,
+  "commandId": "c3",
+  "event": {
+    "type": "error",
+    "code": "unsupportedCommand",
+    "message": "Unknown command: steer"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "type": "event",
+  "seq": 5,
+  "commandId": "c4",
+  "event": {
+    "type": "error",
+    "code": "driverFailed",
+    "message": "The driver exited"
+  }
+}

@@ -1,12 +1,14 @@
-.PHONY: help build test test-core test-features lint format screenshot
+.PHONY: help build test test-core test-features test-scripts lint format protocol screenshot
 
 help:
 	@echo "make build - build the entire project"
 	@echo "make test - run all tests"
 	@echo "make test-core - test the core package"
 	@echo "make test-features - test the features package"
+	@echo "make test-scripts - test the host protocol generator"
 	@echo "make lint - check formatting and comments"
 	@echo "make format - fix formatting in place"
+	@echo "make protocol - regenerate the host protocol types from the schema"
 	@echo "make screenshot [SCREEN=id] [OUTPUT=path] - launch the app and save a PNG of its window"
 
 build:
@@ -17,7 +19,7 @@ build:
 		-skipMacroValidation \
 		CODE_SIGNING_ALLOWED=NO
 
-test: test-core test-features
+test: test-core test-features test-scripts
 
 test-core:
 	cd core && swift test
@@ -25,12 +27,18 @@ test-core:
 test-features:
 	cd features && swift test
 
+test-scripts:
+	./scripts/test-generate-host-protocol.py
+
 lint:
 	./scripts/lint.sh lint
 	./scripts/lint-comments.py
 
 format:
 	./scripts/lint.sh format
+
+protocol:
+	./scripts/generate-host-protocol.py
 
 screenshot:
 	./scripts/screenshot.sh "$(SCREEN)" "$(OUTPUT)"

@@ -9,6 +9,7 @@ make build        # Build the entire project
 make test         # Run all tests
 make lint         # Check formatting and comments
 make format       # Fix formatting
+make protocol     # Regenerate the host protocol types from the schema
 make screenshot   # Launch the app and save a PNG of its window
 ```
 
@@ -29,6 +30,7 @@ logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 `titan/`    - root level wrapper
 `core/`     - domain library, no UI
 `features/` - main app scene and feature modules
+`protocol/` - JSON Schema and example messages for the host protocol
 
 ## Key Patterns
 
@@ -37,6 +39,14 @@ logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 **Dependency injection via [swift-dependencies](https://github.com/pointfreeco/swift-dependencies)**: Calendar, current date (`date.now`), and UUID generation are injected via `@Dependency`. Override these in tests using `withDependencies { ... }`.
 
 **Testing framework**: Uses Swift Testing (`@Test`, `@Suite` macros), not XCTest
+
+## Host protocol
+
+The daemon and the TypeScript Harness Host exchange the messages defined in `protocol/host-protocol.schema.json`. Read `protocol/README.md` for the message rules before changing it.
+
+After changing the schema, run `make protocol` and commit the result. It runs `scripts/generate-host-protocol.py`, which writes `core/Sources/HostProtocol/Generated/HostProtocol.swift`. Never edit that file by hand. The rest of the `HostProtocol` library in `core/` is handwritten.
+
+Give every new message, command and event type an example in `protocol/examples/known/`. The tests pick up new files automatically.
 
 ## Screenshots
 

@@ -1,0 +1,9 @@
+{
+  "type": "event",
+  "seq": 3,
+  "commandId": "c2",
+  "event": {
+    "type": "turnEnd",
+    "reason": "completed"
+  }
+}

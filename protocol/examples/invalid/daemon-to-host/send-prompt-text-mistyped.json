@@ -1,0 +1,8 @@
+{
+  "type": "command",
+  "id": "c1",
+  "command": {
+    "type": "sendPrompt",
+    "text": 42
+  }
+}

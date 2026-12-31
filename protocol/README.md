@@ -1,0 +1,71 @@
+# Host protocol
+
+The messages between the Swift daemon and the TypeScript Harness Host. Each WebSocket text frame carries one JSON message.
+
+- `host-protocol.schema.json` defines the messages, the protocol version and the close code for an unsupported version.
+- `examples/` holds messages that the tests decode and encode.
+
+## Regenerating the types
+
+After changing the schema, run this from the root folder and commit the result:
+
+```bash
+make protocol
+```
+
+It writes `core/Sources/HostProtocol/Generated/HostProtocol.swift`. The generator needs only `python3`. It supports the schema shapes it needs and stops with an error, naming the definition, on anything else.
+
+## Messages
+
+There is one union per direction, tagged by `type`: `DaemonMessage` (daemon to host) and `HostMessage` (host to daemon). The specific command or event is nested inside a `command` or `event` message.
+
+```json
+{"type":"register","protocolVersion":1,"sessionId":"s1"}
+{"type":"command","id":"c1","command":{"type":"startSession"}}
+{"type":"event","seq":1,"commandId":"c1","event":{"type":"sessionStarted"}}
+{"type":"command","id":"c2","command":{"type":"sendPrompt","text":"hi"}}
+{"type":"event","seq":2,"commandId":"c2","event":{"type":"textDelta","text":"hi"}}
+{"type":"event","seq":3,"commandId":"c2","event":{"type":"turnEnd","reason":"completed"}}
+```
+
+## Rules
+
+### Registration
+
+- `register` is the first frame on a connection and has no `seq`. The daemon sends no reply to it.
+- The daemon refuses an unsupported version by closing the WebSocket with close code 4001 and a readable reason.
+
+### Commands and events
+
+- The daemon creates command ids, which are plain strings.
+- Each command gets exactly one final event: its success event or `error`. Nothing follows an `error` for that command.
+- `seq` starts at 1 and counts per session, not per connection.
+
+| Command | Success event |
+| --- | --- |
+| `startSession` | `sessionStarted` |
+| `sendPrompt` | `turnEnd` |
+
+### Decoding
+
+- An unknown `type`, at the top level or nested, decodes to an `unknown` case that keeps the original JSON. The name `unknown` is reserved, so no message type can use it.
+- An unknown enum value, such as a new `turnEnd` reason, is kept.
+- Extra fields on a known type are ignored.
+- A missing or mistyped required field is an error, and so is a missing or non-string `type`.
+- Empty optional fields are left out, never sent as `null`.
+
+## Raising the version
+
+Raise `protocolVersion` only for a breaking change: removing or renaming something, changing a type, or adding a required field. New message types, enum values and optional fields don't raise it.
+
+## Examples
+
+Each file holds one JSON message. The folder says what the tests expect:
+
+| Folder | Expectation |
+| --- | --- |
+| `known/` | Decodes with nothing `unknown` at any level, and encodes to equal JSON |
+| `unknown/` | Decodes with something `unknown`, and encodes to equal JSON |
+| `invalid/` | Fails to decode |
+
+The subfolder, `daemon-to-host` or `host-to-daemon`, says which union to decode. The tests pick up new files automatically. Give every message, command and event type an example in `known/`.

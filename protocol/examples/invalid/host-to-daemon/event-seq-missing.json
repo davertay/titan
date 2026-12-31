@@ -1,0 +1,7 @@
+{
+  "type": "event",
+  "commandId": "c1",
+  "event": {
+    "type": "sessionStarted"
+  }
+}
