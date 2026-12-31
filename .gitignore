@@ -20,6 +20,7 @@ xcuserdata/
 
 # Bun
 node_modules/
+/host/dist/
 
 # Screenshots
 /tmp/

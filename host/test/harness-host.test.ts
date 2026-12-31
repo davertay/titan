@@ -1,0 +1,298 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { type AddressInfo, createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  type HostMessage,
+  protocolVersion,
+  unsupportedVersionCloseCode,
+} from "../src/generated/host-protocol.ts";
+import { StubDaemon } from "./stub-daemon.ts";
+
+const executable = join(import.meta.dir, "../dist/harness-host");
+const token = "test-host-token";
+
+let daemon: StubDaemon;
+let cleanUp: (() => void)[];
+
+beforeEach(() => {
+  daemon = new StubDaemon();
+  cleanUp = [];
+});
+
+afterEach(async () => {
+  for (const action of cleanUp) action();
+  await daemon.stop();
+});
+
+function launch({
+  url = daemon.url,
+  args = ["--daemon", url, "--session", "s1", "--driver", "echo"],
+  env = { TITAN_HOST_TOKEN: token },
+  cwd,
+}: { url?: string; args?: string[]; env?: Record<string, string>; cwd?: string } = {}) {
+  const host = Bun.spawn([executable, ...args], { env, cwd, stdout: "pipe", stderr: "pipe" });
+  cleanUp.push(() => host.kill("SIGKILL"));
+  return {
+    kill: (signal: NodeJS.Signals) => host.kill(signal),
+    async exit() {
+      const [code, stdout, stderr] = await Promise.all([host.exited, host.stdout.text(), host.stderr.text()]);
+      expect(stdout).toBe("");
+      expect(stderr).not.toContain(token);
+      return { code, stderr };
+    },
+  };
+}
+
+/** Accepts connections but never answers them. */
+async function listenSilently() {
+  const connected = Promise.withResolvers<void>();
+  const server = createServer(() => connected.resolve());
+  cleanUp.push(() => server.close());
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { url: `ws://127.0.0.1:${port}/host`, connected: connected.promise };
+}
+
+async function launchAndStartSession() {
+  const host = launch();
+  await daemon.next();
+  await daemon.run("c1", { type: "startSession" });
+  return host;
+}
+
+function deltas(messages: HostMessage[]): string[] {
+  return messages.flatMap((message) =>
+    message.type === "event" && message.event.type === "textDelta" ? [message.event.text] : [],
+  );
+}
+
+test("sends the token, then registers first", async () => {
+  launch();
+
+  expect(await daemon.next()).toEqual({ type: "register", protocolVersion, sessionId: "s1" });
+  expect(daemon.requests).toEqual([{ path: "/host", authorization: `Bearer ${token}` }]);
+});
+
+test("starts a session and echoes prompts, numbering events across commands", async () => {
+  launch();
+  await daemon.next();
+
+  expect(await daemon.run("c1", { type: "startSession" })).toEqual([
+    { type: "event", seq: 1, commandId: "c1", event: { type: "sessionStarted" } },
+  ]);
+  expect(await daemon.run("c2", { type: "sendPrompt", text: "hello big world" })).toEqual([
+    { type: "event", seq: 2, commandId: "c2", event: { type: "textDelta", text: "hello " } },
+    { type: "event", seq: 3, commandId: "c2", event: { type: "textDelta", text: "big " } },
+    { type: "event", seq: 4, commandId: "c2", event: { type: "textDelta", text: "world" } },
+    { type: "event", seq: 5, commandId: "c2", event: { type: "turnEnd", reason: "completed" } },
+  ]);
+  expect(await daemon.run("c3", { type: "sendPrompt", text: "again" })).toEqual([
+    { type: "event", seq: 6, commandId: "c3", event: { type: "textDelta", text: "again" } },
+    { type: "event", seq: 7, commandId: "c3", event: { type: "turnEnd", reason: "completed" } },
+  ]);
+});
+
+test("echoes whitespace and Unicode exactly", async () => {
+  await launchAndStartSession();
+  const text = "  héllo\n\n\t👋🏽  世界 \n";
+
+  expect(deltas(await daemon.run("c2", { type: "sendPrompt", text })).join("")).toBe(text);
+});
+
+test("ends the turn straight away for an empty prompt", async () => {
+  await launchAndStartSession();
+
+  expect(await daemon.run("c2", { type: "sendPrompt", text: "" })).toEqual([
+    { type: "event", seq: 2, commandId: "c2", event: { type: "turnEnd", reason: "completed" } },
+  ]);
+});
+
+test("ignores an unknown message type, noting only the type", async () => {
+  const host = await launchAndStartSession();
+  daemon.sendRaw('{"type":"ping","note":"private-content"}');
+
+  expect(await daemon.run("c2", { type: "sendPrompt", text: "hello" })).toEqual([
+    { type: "event", seq: 2, commandId: "c2", event: { type: "textDelta", text: "hello" } },
+    { type: "event", seq: 3, commandId: "c2", event: { type: "turnEnd", reason: "completed" } },
+  ]);
+  daemon.close(1000);
+  expect(await host.exit()).toEqual({
+    code: 0,
+    stderr: 'harness-host: ignored a message of unknown type "ping"\n',
+  });
+});
+
+test("stays usable after refusing commands", async () => {
+  launch();
+  await daemon.next();
+
+  expect(await daemon.run("c1", { type: "sendPrompt", text: "early" })).toEqual([
+    {
+      type: "event",
+      seq: 1,
+      commandId: "c1",
+      event: { type: "error", code: "invalidCommand", message: "the session hasn't started" },
+    },
+  ]);
+  expect(await daemon.run("c2", { type: "unknown", raw: { type: "steer" } })).toEqual([
+    {
+      type: "event",
+      seq: 2,
+      commandId: "c2",
+      event: { type: "error", code: "unsupportedCommand", message: 'unknown command type "steer"' },
+    },
+  ]);
+  expect(await daemon.run("c3", { type: "startSession" })).toEqual([
+    { type: "event", seq: 3, commandId: "c3", event: { type: "sessionStarted" } },
+  ]);
+});
+
+describe("connecting", () => {
+  test("fails when nothing is listening", async () => {
+    const { url } = daemon;
+    await daemon.stop();
+
+    const { code, stderr } = await launch({ url }).exit();
+    expect(code).toBe(1);
+    expect(stderr).toMatch(/^harness-host: can't reach the daemon: .*ECONNREFUSED.*\n$/);
+  });
+
+  test("fails when the daemon never answers", async () => {
+    const { url } = await listenSilently();
+    const start = performance.now();
+
+    expect(await launch({ url }).exit()).toEqual({
+      code: 1,
+      stderr: "harness-host: can't reach the daemon: no answer within 10 seconds\n",
+    });
+    expect(performance.now() - start).toBeGreaterThan(9_900);
+  }, 15_000);
+
+  test.each([
+    [401, "the daemon refused the token (HTTP status 401)"],
+    [404, "the daemon answered with unexpected HTTP status 404"],
+    [500, "the daemon answered with unexpected HTTP status 500"],
+  ])("fails when the daemon answers with HTTP status %d", async (status, message) => {
+    daemon.refuseWith = status;
+
+    expect(await launch().exit()).toEqual({ code: 1, stderr: `harness-host: ${message}\n` });
+  });
+});
+
+describe("closing", () => {
+  test.each([1000, 1001])("exits with code 0 when the daemon closes with %d", async (closeCode) => {
+    const host = await launchAndStartSession();
+    daemon.close(closeCode);
+
+    expect(await host.exit()).toEqual({ code: 0, stderr: "" });
+  });
+
+  test("shows the daemon's reason for refusing the protocol version, on one line", async () => {
+    const host = launch();
+    await daemon.next();
+    daemon.close(unsupportedVersionCloseCode, "this daemon\nneeds version 2");
+
+    expect(await host.exit()).toEqual({
+      code: 1,
+      stderr: `harness-host: the daemon refused protocol version ${protocolVersion}: this daemon needs version 2\n`,
+    });
+  });
+
+  test("fails when the connection drops", async () => {
+    const host = await launchAndStartSession();
+    daemon.drop();
+
+    const { code, stderr } = await host.exit();
+    expect(code).toBe(1);
+    expect(stderr).toMatch(/^harness-host: the connection to the daemon closed with code 1006.*\n$/);
+  });
+});
+
+test.each<[string, string | Uint8Array, string]>([
+  ["invalid JSON", "private-content", "invalid JSON"],
+  ["a missing field", '{"type":"command","id":"private-content"}', "command: missing"],
+  [
+    "a mistyped nested field",
+    '{"type":"command","id":"c1","command":{"type":"sendPrompt","text":["private-content"]}}',
+    "command.text: expected a string, got array",
+  ],
+  ["a message that isn't an object", '"private-content"', "expected an object, got string"],
+  [
+    "a binary frame",
+    new TextEncoder().encode('{"type":"command","id":"c1","command":{"type":"startSession"}}'),
+    "expected a text frame, got a binary frame",
+  ],
+])("closes the connection and fails on %s", async (_, frame, problem) => {
+  const host = await launchAndStartSession();
+  daemon.sendRaw(frame);
+
+  expect(await host.exit()).toEqual({
+    code: 1,
+    stderr: `harness-host: the daemon sent a malformed message: ${problem}\n`,
+  });
+  expect(daemon.closeCodes).toEqual([1007]);
+});
+
+describe.each(["SIGTERM", "SIGINT"] as const)("on %s", (signal) => {
+  test("closes the connection and exits with code 0", async () => {
+    const host = await launchAndStartSession();
+    host.kill(signal);
+
+    expect(await host.exit()).toEqual({ code: 0, stderr: "" });
+    expect(daemon.closeCodes).toEqual([1001]);
+  });
+
+  test("drops a turn in progress", async () => {
+    const host = await launchAndStartSession();
+    daemon.send("c2", { type: "sendPrompt", text: "word ".repeat(1_000) });
+    await daemon.next();
+    host.kill(signal);
+
+    expect(await host.exit()).toEqual({ code: 0, stderr: "" });
+    expect(daemon.closeCodes).toEqual([1001]);
+  });
+
+  test("exits with code 0 while still connecting", async () => {
+    const { url, connected } = await listenSilently();
+    const host = launch({ url });
+    await connected;
+    host.kill(signal);
+
+    expect(await host.exit()).toEqual({ code: 0, stderr: "" });
+  });
+});
+
+describe("launch settings", () => {
+  test.each<[string, string[], string]>([
+    ["a missing setting", ["--session", "s1", "--driver", "echo"], "--daemon is required"],
+    ["an unknown option", ["--other"], "Unknown option '--other'"],
+    ["an option without a value", ["--daemon", "--session"], "Option '--daemon' argument is ambiguous."],
+  ])("exits with code 2 for %s", async (_, args, message) => {
+    const { code, stderr } = await launch({ args }).exit();
+    expect(code).toBe(2);
+    expect(stderr).toStartWith(`harness-host: ${message}`);
+    expect(stderr).toMatch(/^[^\n]* Usage: [^\n]*\n$/);
+  });
+
+  test("exits with code 2 for a missing token", async () => {
+    const { code, stderr } = await launch({ env: {} }).exit();
+    expect(code).toBe(2);
+    expect(stderr).toMatch(/^harness-host: TITAN_HOST_TOKEN is required\. Usage: [^\n]*\n$/);
+    expect(daemon.requests).toEqual([]);
+  });
+});
+
+test("ignores Bun's own config files in the working directory", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "harness-host-"));
+  cleanUp.push(() => rmSync(cwd, { recursive: true }));
+  writeFileSync(join(cwd, ".env"), "TITAN_HOST_TOKEN=from-dotenv\n");
+  writeFileSync(join(cwd, "bunfig.toml"), 'preload = ["./preload.ts"]\n');
+  writeFileSync(join(cwd, "preload.ts"), 'console.log("preloaded");\n');
+
+  const { code, stderr } = await launch({ env: {}, cwd }).exit();
+  expect(code).toBe(2);
+  expect(stderr).toContain("TITAN_HOST_TOKEN is required");
+  expect(daemon.requests).toEqual([]);
+});
