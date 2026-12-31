@@ -1,7 +1,7 @@
 import ClientProtocol
 
 /// An open WebSocket to the daemon.
-public protocol DaemonSocket: Sendable {
+protocol DaemonSocket: Sendable {
   func send(_ text: String) async throws
   /// Waits for the next text frame. Throws once the connection has ended.
   func receive() async throws -> String
@@ -10,4 +10,4 @@ public protocol DaemonSocket: Sendable {
 }
 
 /// Opens a socket, or throws a `DaemonClientError` that says why it couldn't.
-public typealias DaemonConnector = @Sendable (ConnectionSettings) async throws -> any DaemonSocket
+typealias DaemonConnector = @Sendable (ConnectionSettings) async throws -> any DaemonSocket

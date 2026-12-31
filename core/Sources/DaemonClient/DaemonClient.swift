@@ -22,7 +22,7 @@ public actor DaemonClient {
     try await self.init(settings: settings, connector: URLSessionSocket.connect)
   }
 
-  public init(settings: ConnectionSettings, connector: DaemonConnector) async throws {
+  init(settings: ConnectionSettings, connector: DaemonConnector) async throws {
     @Dependency(\.uuid)
     var uuid
     self.uuid = uuid
