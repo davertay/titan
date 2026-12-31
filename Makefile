@@ -1,6 +1,9 @@
-.PHONY: help build test test-core test-features test-scripts test-host lint format protocol screenshot
+.PHONY: help check check-all check-tools build test test-core test-features test-scripts test-host lint format protocol screenshot
 
 help:
+	@echo "make check - run the quick checks: lint, scripts and host"
+	@echo "make check-all - run every check, including the Swift tests and app build"
+	@echo "make check-tools - check that installed tools match the pinned versions"
 	@echo "make build - build the entire project"
 	@echo "make test - run all tests"
 	@echo "make test-core - test the core package"
@@ -11,6 +14,13 @@ help:
 	@echo "make format - fix formatting in place"
 	@echo "make protocol - regenerate the host protocol types from the schema"
 	@echo "make screenshot [SCREEN=id] [OUTPUT=path] - launch the app and save a PNG of its window"
+
+check: lint test-scripts test-host
+
+check-all: check test-core test-features build
+
+check-tools:
+	@./scripts/check-tools.sh
 
 build:
 	xcodebuild build \
@@ -31,16 +41,16 @@ test-features:
 test-scripts:
 	./scripts/test-generate-host-protocol.py
 
-test-host:
+test-host: check-tools
 	cd host && bun install --frozen-lockfile && bun run typecheck && bun test
 
-lint:
+lint: check-tools
 	./scripts/lint.sh lint
 	./scripts/lint-comments.py
 	./scripts/generate-host-protocol.py --check
 	cd host && bun install --frozen-lockfile && bun run lint
 
-format:
+format: check-tools
 	./scripts/lint.sh format
 	cd host && bun install --frozen-lockfile && bun run format
 
