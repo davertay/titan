@@ -57,7 +57,7 @@ func freePort() throws -> Int {
     let port = Int.random(in: 20_000..<49_152)
     let descriptor = socket(AF_INET, SOCK_STREAM, 0)
     defer { close(descriptor) }
-    var address = loopbackAddress(port: port)
+    var address = try #require(socketAddress("127.0.0.1", port: port))
     let result = withUnsafePointer(to: &address) {
       $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
     }
@@ -66,20 +66,18 @@ func freePort() throws -> Int {
   throw POSIXError(.EADDRINUSE)
 }
 
-private func loopbackAddress(port: Int) -> sockaddr_in {
-  var address = sockaddr_in()
-  address.sin_family = sa_family_t(AF_INET)
-  address.sin_port = in_port_t(port).bigEndian
-  address.sin_addr.s_addr = inet_addr("127.0.0.1")
-  return address
-}
-
-/// Opens a TCP connection, or returns `nil` if it is refused or takes over a second. The caller closes it.
-func tcpConnection(to address: String, port: Int) -> Int32? {
+/// Returns `nil` if `address` isn't an IPv4 address.
+private func socketAddress(_ address: String, port: Int) -> sockaddr_in? {
   var socketAddress = sockaddr_in()
   socketAddress.sin_family = sa_family_t(AF_INET)
   socketAddress.sin_port = in_port_t(port).bigEndian
   guard inet_pton(AF_INET, address, &socketAddress.sin_addr) == 1 else { return nil }
+  return socketAddress
+}
+
+/// Opens a TCP connection, or returns `nil` if it is refused or takes over a second. The caller closes it.
+func tcpConnection(to address: String, port: Int) -> Int32? {
+  guard var socketAddress = socketAddress(address, port: port) else { return nil }
   let descriptor = socket(AF_INET, SOCK_STREAM, 0)
   var seconds: Int32 = 1
   setsockopt(descriptor, IPPROTO_TCP, TCP_CONNECTIONTIMEOUT, &seconds, socklen_t(MemoryLayout<Int32>.size))

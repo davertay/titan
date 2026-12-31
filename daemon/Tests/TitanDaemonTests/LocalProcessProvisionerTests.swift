@@ -95,7 +95,7 @@ struct LocalProcessProvisionerTests {
 
   @Test
   func killsHostThatIgnoresSIGTERMAfterThreeSeconds() async throws {
-    let host = try await launch("trap 'echo ignored >&2' TERM; echo ready >&2; while :; do sleep 0.01; done")
+    let host = try await launch(HostScript.ignoringSIGTERM)
     let pid = try #require(host as? LocalHostProcess).pid
     try await log.waitFor("ready")
     let stopping = Task { await host.stop() }
@@ -114,7 +114,7 @@ struct LocalProcessProvisionerTests {
 
   @Test
   func hostThatNeverRegistersFailsStartAndIsKilled() async throws {
-    let script = try HostScript("trap 'echo ignored >&2' TERM; echo ready >&2; while :; do sleep 0.01; done")
+    let script = try HostScript(HostScript.ignoringSIGTERM)
     let tokens = InMemoryHostTokenStore()
     let provisioner = RecordingProvisioner(base: try provisioner(script, environment: ["PATH": "/usr/bin:/bin"]))
     let launcher = withDependencies {

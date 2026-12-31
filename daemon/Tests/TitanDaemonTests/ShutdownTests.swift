@@ -16,9 +16,6 @@ import Testing
   .timeLimit(.minutes(1))
 )
 struct ShutdownTests {
-  // The echo would take longer than the suite's time limit, so only a failure can end the turn.
-  private let endlessPrompt = String(repeating: "a ", count: 8000)
-
   @Test(arguments: [SIGINT, SIGTERM])
   func signalFailsTurnAndStopsEveryHost(signal: Int32) async throws {
     let (titand, client, sessionIDs) = try await startTitandWithSessions()
@@ -98,7 +95,7 @@ struct ShutdownTests {
 
   private func startTitandWithSessions() async throws -> (Executable, DaemonClient, [String]) {
     let port = try freePort()
-    let environment = testEnvironment(port: port).merging(["TITAN_HOST_EXECUTABLE": try compiledHost().path]) { $1 }
+    let environment = testEnvironment(port: port, host: try compiledHost())
     let titand = try await startTitand(port: port, environment: environment)
     let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
     var sessionIDs: [String] = []
@@ -112,14 +109,12 @@ struct ShutdownTests {
     log: LogRecorder,
     _ body: (DaemonClient) async throws -> Result
   ) async throws -> Result {
-    let script = try HostScript("trap 'echo ignored >&2' TERM; echo ready >&2; while :; do sleep 0.01; done")
+    let script = try HostScript(HostScript.ignoringSIGTERM)
     let environment = ["TITAN_HOST_EXECUTABLE": script.url.path, "PATH": "/usr/bin:/bin"]
     return try await withDependencies {
       $0.continuousClock = clock
     } operation: {
-      try await withRunningDaemon(logger: log.logger) { settings, onRunning in
-        Daemon(settings: settings, environment: environment, logger: log.logger, onRunning: onRunning)
-      } body: { port in
+      try await withDaemon(environment: environment, logger: log.logger) { port in
         try await body(try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken)))
       }
     }

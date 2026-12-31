@@ -374,9 +374,7 @@ struct HostSessionTests {
       let (session, host) = try await hosts.startSession()
       #expect(try await client.status().hosts == 1)
       await session.end(reason: "Out of ink")
-      while try await client.status().hosts > 0 {
-        try await Task.sleep(for: .milliseconds(5))
-      }
+      try await hosts.waitForNoConnections()
       host.close()
     }
   }

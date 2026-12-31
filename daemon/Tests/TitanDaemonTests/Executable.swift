@@ -1,8 +1,10 @@
 import Foundation
 import Testing
 
-func testEnvironment(port: Int) -> [String: String] {
-  ["TITAN_PORT": "\(port)", "TITAN_CLIENT_TOKEN": testToken.rawValue]
+func testEnvironment(port: Int, host: URL? = nil) -> [String: String] {
+  var environment = ["TITAN_PORT": "\(port)", "TITAN_CLIENT_TOKEN": testToken.rawValue]
+  environment["TITAN_HOST_EXECUTABLE"] = host?.path
+  return environment
 }
 
 /// A built program running as a child process. It is killed if the test drops it.

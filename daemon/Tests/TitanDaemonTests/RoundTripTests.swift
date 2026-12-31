@@ -18,7 +18,7 @@ struct RoundTripTests {
   @Test
   func promptsInOneSessionShareHostProcess() async throws {
     let port = try freePort()
-    let environment = testEnvironment(port: port).merging(["TITAN_HOST_EXECUTABLE": try compiledHost().path]) { $1 }
+    let environment = testEnvironment(port: port, host: try compiledHost())
     let titand = try await startTitand(port: port, environment: environment)
 
     let first = try Executable("titanctl", ["prompt", "hi"], environment: testEnvironment(port: port))
@@ -57,9 +57,7 @@ struct RoundTripTests {
   func hostDialsPortActuallyBound() async throws {
     let environment = ["TITAN_HOST_EXECUTABLE": try compiledHost().path]
     let log = LogRecorder()
-    try await withRunningDaemon(logger: log.logger) { settings, onRunning in
-      Daemon(settings: settings, environment: environment, logger: log.logger, onRunning: onRunning)
-    } body: { port in
+    try await withDaemon(environment: environment, logger: log.logger) { port in
       let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
       let sessionID = try await client.startSession()
       #expect(try await client.sendPrompt("hi", sessionID: sessionID).reduce("", +) == "hi")
@@ -70,9 +68,7 @@ struct RoundTripTests {
   func killingHostFailsOnlyItsOwnSession() async throws {
     let log = LogRecorder()
     let environment = ["TITAN_HOST_EXECUTABLE": try compiledHost().path]
-    try await withRunningDaemon(logger: log.logger) { settings, onRunning in
-      Daemon(settings: settings, environment: environment, logger: log.logger, onRunning: onRunning)
-    } body: { port in
+    try await withDaemon(environment: environment, logger: log.logger) { port in
       let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
       let doomed = try await client.startSession()
       let pid = try #require(log.text.firstMatch(of: /"pid": (\d+)/).flatMap { Int32($0.1) })
@@ -80,8 +76,7 @@ struct RoundTripTests {
       let otherPrompt = String(repeating: "word ", count: 50)
       async let otherReply = client.sendPrompt(otherPrompt, sessionID: other).reduce("", +)
 
-      // The echo would take longer than the suite's time limit, so only a failure can end the turn.
-      let code = await failure(of: client.sendPrompt(String(repeating: "a ", count: 8000), sessionID: doomed)) { kill(pid, SIGKILL) }
+      let code = await failure(of: client.sendPrompt(endlessPrompt, sessionID: doomed)) { kill(pid, SIGKILL) }
       #expect(code == .turnFailed)
       #expect(await failure(of: client.sendPrompt("again", sessionID: doomed)) == .unknownSession)
 
@@ -97,7 +92,7 @@ struct RoundTripTests {
   func hostThatExitsAtLaunchGivesExitCode() async throws {
     let script = try HostScript("echo 'out of ink' >&2; exit 3")
     let port = try freePort()
-    let environment = testEnvironment(port: port).merging(["TITAN_HOST_EXECUTABLE": script.url.path]) { $1 }
+    let environment = testEnvironment(port: port, host: script.url)
     let titand = try await startTitand(port: port, environment: environment)
 
     let titanctl = try Executable("titanctl", ["prompt", "hi"], environment: testEnvironment(port: port))
@@ -121,9 +116,7 @@ struct RoundTripTests {
     let script = try HostScript(#"exec '\#(compiledHost().path)' "$1" "$2" "$3" "$4" --driver missing"#)
     let log = LogRecorder()
     let environment = ["TITAN_HOST_EXECUTABLE": script.url.path]
-    try await withRunningDaemon(logger: log.logger) { settings, onRunning in
-      Daemon(settings: settings, environment: environment, logger: log.logger, onRunning: onRunning)
-    } body: { port in
+    try await withDaemon(environment: environment, logger: log.logger) { port in
       let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
       let error = await #expect(throws: DaemonClientError.self) { try await client.startSession() }
       #expect(error?.localizedDescription.contains("The host exited with code 2.") == true)

@@ -6,12 +6,13 @@ import ServiceLifecycle
 
 let testToken = ClientToken(rawValue: "correct-token")!
 let testHostToken = HostToken(rawValue: "host-token")!
+let noOpLogger = Logger(label: "test") { _ in SwiftLogNoOpLogHandler() }
 
 /// Runs a daemon on a free port for the length of `body`, then shuts it down and waits for it to stop.
 func withDaemon<Result: Sendable>(
   hostTokens: any HostTokenStoring = InMemoryHostTokenStore(),
   launcher: any AgentSessionLaunching = FakeSessionLauncher(),
-  logger: Logger = Logger(label: "test") { _ in SwiftLogNoOpLogHandler() },
+  logger: Logger = noOpLogger,
   _ body: (Int) async throws -> Result
 ) async throws -> Result {
   try await withRunningDaemon(logger: logger) { settings, onRunning in
@@ -21,8 +22,21 @@ func withDaemon<Result: Sendable>(
   }
 }
 
-/// Like `withDaemon`, for a daemon that the test makes itself. It must use the settings and callback it is given.
-func withRunningDaemon<Result: Sendable>(
+/// Like the other `withDaemon`, for a daemon that launches the host its environment names.
+func withDaemon<Result: Sendable>(
+  environment: [String: String],
+  logger: Logger,
+  _ body: (Int) async throws -> Result
+) async throws -> Result {
+  try await withRunningDaemon(logger: logger) { settings, onRunning in
+    Daemon(settings: settings, environment: environment, logger: logger, onRunning: onRunning)
+  } body: { port in
+    try await body(port)
+  }
+}
+
+/// `makeDaemon` must use the settings and callback it is given.
+private func withRunningDaemon<Result: Sendable>(
   logger: Logger,
   makeDaemon: (ConnectionSettings, @escaping @Sendable (Int) async -> Void) -> Daemon,
   body: (Int) async throws -> Result

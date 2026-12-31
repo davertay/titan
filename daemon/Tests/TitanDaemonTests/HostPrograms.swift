@@ -12,8 +12,14 @@ private struct HostNotCompiled: Error, CustomStringConvertible {
   var description: String { "There is no compiled Harness Host at \(path). Run `make host` from the repo root." }
 }
 
+/// The echo driver takes longer over this than the suites' time limit, so only a failure can end the turn.
+let endlessPrompt = String(repeating: "a ", count: 8000)
+
 /// A shell script that stands in for the host. The file is deleted when the test drops this.
 final class HostScript: Sendable {
+  /// Prints `ready` once it runs, then `ignored` for each SIGTERM.
+  static let ignoringSIGTERM = "trap 'echo ignored >&2' TERM; echo ready >&2; while :; do sleep 0.01; done"
+
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
 
   init(_ body: String) throws {
