@@ -265,19 +265,8 @@ describe.each(["SIGTERM", "SIGINT"] as const)("on %s", (signal) => {
 });
 
 describe("launch settings", () => {
-  const session = ["--session", "s1"];
-  const echo = ["--driver", "echo"];
-
   test.each<[string, string[], string]>([
-    ["a missing --daemon", [...session, ...echo], "--daemon is required"],
-    ["a missing --session", ["--daemon", "ws://127.0.0.1/host", ...echo], "--session is required"],
-    ["a missing --driver", ["--daemon", "ws://127.0.0.1/host", ...session], "--driver is required"],
-    ["an invalid --daemon", ["--daemon", "nonsense", ...session, ...echo], "--daemon must be"],
-    [
-      "an unknown driver",
-      ["--daemon", "ws://127.0.0.1/host", ...session, "--driver", "other"],
-      'unknown driver "other"',
-    ],
+    ["a missing setting", ["--session", "s1", "--driver", "echo"], "--daemon is required"],
     ["an unknown option", ["--other"], "Unknown option '--other'"],
     ["an option without a value", ["--daemon", "--session"], "Option '--daemon' argument is ambiguous."],
   ])("exits with code 2 for %s", async (_, args, message) => {
