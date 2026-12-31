@@ -7,6 +7,7 @@ Use the Makefile in the root folder.
 ```bash
 make build        # Build the entire project
 make test         # Run all tests
+make test-host    # Type check and test the host project
 make lint         # Check formatting and comments
 make format       # Fix formatting
 make protocol     # Regenerate the host protocol types from the schema
@@ -14,6 +15,8 @@ make screenshot   # Launch the app and save a PNG of its window
 ```
 
 Run `make format` before committing, and `make lint` to check.
+
+`make test` and `make test-host` need Bun: `brew install bun`.
 
 To run a single test, use `swift test` with a filter from within the package folders:
 
@@ -30,6 +33,7 @@ logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 `titan/`    - root level wrapper
 `core/`     - domain library, no UI
 `features/` - main app scene and feature modules
+`host/`     - TypeScript project for the Harness Host, run with Bun
 `protocol/` - JSON Schema and example messages for the host protocol
 
 ## Key Patterns

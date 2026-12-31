@@ -39,6 +39,17 @@ jobs:
       - name: Build and test
         run: make test-features
 
+  test-host:
+    name: Host project
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: host/package.json
+      - name: Type check and test
+        run: make test-host
+
   build-app:
     name: Xcode app
     runs-on: macos-26

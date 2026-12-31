@@ -14,6 +14,14 @@ updates:
         patterns:
           - "github.com/pointfreeco/*"
 
+  - package-ecosystem: "bun"
+    directory: "/host"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

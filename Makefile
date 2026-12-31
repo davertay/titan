@@ -1,4 +1,4 @@
-.PHONY: help build test test-core test-features test-scripts lint format protocol screenshot
+.PHONY: help build test test-core test-features test-scripts test-host lint format protocol screenshot
 
 help:
 	@echo "make build - build the entire project"
@@ -6,6 +6,7 @@ help:
 	@echo "make test-core - test the core package"
 	@echo "make test-features - test the features package"
 	@echo "make test-scripts - test the host protocol generator"
+	@echo "make test-host - type check and test the host project"
 	@echo "make lint - check formatting and comments"
 	@echo "make format - fix formatting in place"
 	@echo "make protocol - regenerate the host protocol types from the schema"
@@ -19,7 +20,7 @@ build:
 		-skipMacroValidation \
 		CODE_SIGNING_ALLOWED=NO
 
-test: test-core test-features test-scripts
+test: test-core test-features test-scripts test-host
 
 test-core:
 	cd core && swift test
@@ -29,6 +30,9 @@ test-features:
 
 test-scripts:
 	./scripts/test-generate-host-protocol.py
+
+test-host:
+	cd host && bun install --frozen-lockfile && bun run typecheck && bun test
 
 lint:
 	./scripts/lint.sh lint
