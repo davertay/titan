@@ -69,6 +69,11 @@ export function required<T>(object: JSONObject, key: string, decode: Decoder<T>,
   return decode(value, join(path, key));
 }
 
+/** The `type` of a message, command or event. */
+export function typeName(value: JSONValue): string {
+  return required(object(value, ""), "type", string, "");
+}
+
 /** Returns an object to spread, holding `key` only if the field is there and isn't `null`. */
 export function optional<K extends string, T>(
   object: JSONObject,

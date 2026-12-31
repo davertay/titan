@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { describeError } from "./describe-error.ts";
 import {
   type DaemonMessage,
   decodeDaemonMessage,
@@ -7,7 +8,7 @@ import {
   protocolVersion,
   unsupportedVersionCloseCode,
 } from "./generated/host-protocol.ts";
-import { DecodingError } from "./json-coding.ts";
+import { DecodingError, typeName } from "./json-coding.ts";
 import { type LaunchSettings, readLaunchSettings, usage } from "./launch-settings.ts";
 import { Session } from "./session.ts";
 
@@ -22,7 +23,7 @@ function readSettingsOrExit(): LaunchSettings {
   try {
     return readLaunchSettings(process.argv.slice(2), process.env);
   } catch (error) {
-    report(`${describe(error).replace(/\.$/, "")}. ${usage}`);
+    report(`${describeError(error).replace(/\.$/, "")}. ${usage}`);
     process.exit(2);
   }
 }
@@ -56,13 +57,22 @@ function run({ daemon, sessionId, driver, token }: LaunchSettings): void {
     try {
       message = decode(data, isBinary);
     } catch (error) {
-      fail(`the daemon sent a malformed message: ${describe(error)}`, closeCode.invalidData);
+      fail(`the daemon sent a malformed message: ${describeError(error)}`, closeCode.invalidData);
       return;
     }
-    if (message.type === "command") session.handle(message).catch((error) => fail(describe(error)));
+    switch (message.type) {
+      case "command":
+        session.handle(message).catch((error) => fail(describeError(error)));
+        break;
+      case "unknown":
+        report(`ignored a message of unknown type "${typeName(message.raw)}"`);
+        break;
+    }
   });
   socket.on("error", (error) =>
-    fail(`${opened ? "the connection to the daemon failed" : "can't reach the daemon"}: ${describe(error)}`),
+    fail(
+      `${opened ? "the connection to the daemon failed" : "can't reach the daemon"}: ${describeError(error)}`,
+    ),
   );
   socket.on("close", (code, reason) => {
     if (code === closeCode.normal || code === closeCode.goingAway) return end(0);
@@ -106,10 +116,6 @@ function decode(data: WebSocket.RawData, isBinary: boolean): DaemonMessage {
     throw new DecodingError("", "invalid JSON");
   }
   return decodeDaemonMessage(json);
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function report(problem: string): void {

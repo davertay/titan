@@ -70,13 +70,15 @@ TITAN_HOST_TOKEN=… host/dist/harness-host --daemon ws://127.0.0.1:8482/host --
 
 All three arguments are required, and `--daemon` is the full URL including the path. The token comes only from `TITAN_HOST_TOKEN`.
 
-It prints nothing to stdout. Failures put one line on stderr, which must never contain the token or a message's content.
+It prints nothing to stdout. Failures put one line on stderr, and so does each ignored message of an unknown type. Stderr must never contain the token or a message's content.
 
 | Exit code | When |
 | --- | --- |
 | 0 | The daemon closed the connection normally, or the host got SIGTERM or SIGINT |
 | 1 | It couldn't connect, was refused, lost the connection, or got a malformed message |
 | 2 | Bad launch settings |
+
+A command that fails or arrives at the wrong time gets one `error` event, and the host stays up. It has no prompt queue: the daemon owns ordering, so a prompt during a running turn is refused.
 
 A driver runs the agent behind the `Driver` interface in `host/src/driver.ts`. The host assigns `seq` and `commandId` and sends each command's final event, so drivers never do. The `echo` driver streams the prompt back, for tests.
 

@@ -109,6 +109,46 @@ test("ends the turn straight away for an empty prompt", async () => {
   ]);
 });
 
+test("ignores an unknown message type, noting only the type", async () => {
+  const host = await launchAndStartSession();
+  daemon.sendRaw('{"type":"ping","note":"private-content"}');
+
+  expect(await daemon.run("c2", { type: "sendPrompt", text: "hello" })).toEqual([
+    { type: "event", seq: 2, commandId: "c2", event: { type: "textDelta", text: "hello" } },
+    { type: "event", seq: 3, commandId: "c2", event: { type: "turnEnd", reason: "completed" } },
+  ]);
+  daemon.close(1000);
+  expect(await host.exit()).toEqual({
+    code: 0,
+    stderr: 'harness-host: ignored a message of unknown type "ping"\n',
+  });
+});
+
+test("stays usable after refusing commands", async () => {
+  launch();
+  await daemon.next();
+
+  expect(await daemon.run("c1", { type: "sendPrompt", text: "early" })).toEqual([
+    {
+      type: "event",
+      seq: 1,
+      commandId: "c1",
+      event: { type: "error", code: "invalidCommand", message: "the session hasn't started" },
+    },
+  ]);
+  expect(await daemon.run("c2", { type: "unknown", raw: { type: "steer" } })).toEqual([
+    {
+      type: "event",
+      seq: 2,
+      commandId: "c2",
+      event: { type: "error", code: "unsupportedCommand", message: 'unknown command type "steer"' },
+    },
+  ]);
+  expect(await daemon.run("c3", { type: "startSession" })).toEqual([
+    { type: "event", seq: 3, commandId: "c3", event: { type: "sessionStarted" } },
+  ]);
+});
+
 describe("connecting", () => {
   test("fails when nothing is listening", async () => {
     const { url } = daemon;
