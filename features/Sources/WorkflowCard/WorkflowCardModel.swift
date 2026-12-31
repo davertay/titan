@@ -2,6 +2,7 @@ import Dependencies
 import Foundation
 import Observation
 import SwiftUI
+import WindowData
 import WorkflowDatabase
 
 @MainActor
@@ -12,11 +13,9 @@ public final class WorkflowCardModel: Identifiable {
   @ObservationIgnored
   @Dependency(\.date.now)
   private var now
-  private let onTapped: () -> Void
 
-  public init(row: WorkflowRow, onTapped: @escaping () -> Void = {}) {
+  public init(row: WorkflowRow) {
     self.row = row
-    self.onTapped = onTapped
   }
 
   var emoji: String { row.workflow.emoji }
@@ -43,8 +42,8 @@ public final class WorkflowCardModel: Identifiable {
 
   var hasDashedBorder: Bool { row.workflow.status == .parked }
 
-  func cardTapped() {
-    onTapped()
+  func cardTapped(openWindow: (DesignerWindowData) -> Void) {
+    openWindow(DesignerWindowData(workflowID: row.id))
   }
 
   func pullRequestLinkTapped() {}

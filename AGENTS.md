@@ -40,7 +40,7 @@ Tests must never use the real client token file: pass a `ClientTokenFile` in a t
 
 ## Key Patterns
 
-**Standalone modules**: One module per major feature in `features/`. A parent feature may import a child feature it composes, one way only (`WorkflowDashboard` imports `WorkflowCard`). Sibling features never import each other, and `App` does the top-level wiring. `PreviewHarness` is not a feature: it holds the support code for `make screenshot`.
+**Standalone modules**: One module per major feature in `features/`. A parent feature may import a child feature it composes, one way only (`WorkflowDashboard` imports `WorkflowCard`). Sibling features never import each other, and `App` does the top-level wiring. `WindowData` is not a feature: it holds only the values that identify windows, so any feature can open another's window with `openWindow(value:)`. `PreviewHarness` is not a feature: it holds the support code for `make screenshot`.
 
 **Dependency injection via [swift-dependencies](https://github.com/pointfreeco/swift-dependencies)**: Calendar, current date (`date.now`), clocks, and UUID generation are injected via `@Dependency`. Override these in tests using `withDependencies { ... }`.
 

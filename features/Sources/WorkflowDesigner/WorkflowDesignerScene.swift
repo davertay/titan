@@ -1,4 +1,5 @@
 import SwiftUI
+import WindowData
 
 /// One designer window per workflow. Open one with `openWindow(value:)` and a `DesignerWindowData`.
 public struct WorkflowDesignerScene: Scene {

@@ -7,9 +7,6 @@ public struct AppContentView: View {
   @Bindable
   var model: AppModel
 
-  @Environment(\.openWindow)
-  private var openWindow
-
   public init(model: AppModel) {
     self.model = model
   }
@@ -17,9 +14,6 @@ public struct AppContentView: View {
   public var body: some View {
     WorkflowDashboardView(model: model.dashboard)
       .frame(minHeight: 320)
-      .onAppear {
-        model.openDesigner = { [openWindow] in openWindow(value: $0) }
-      }
   }
 }
 

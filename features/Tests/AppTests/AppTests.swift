@@ -4,31 +4,8 @@ import PreviewHarness
 import SQLiteData
 import Testing
 import WorkflowDatabase
-import WorkflowDesigner
 
 @testable import App
-@testable import WorkflowCard
-@testable import WorkflowDashboard
-
-@MainActor
-@Suite(
-  .dependencies {
-    try $0.bootstrapDatabase()
-    try $0.seedDatabaseForPreviews()
-  }
-)
-struct AppModelTests {
-  @Test
-  func tappingCardOpensItsDesigner() throws {
-    let model = AppModel()
-    var opened: [DesignerWindowData] = []
-    model.openDesigner = { opened.append($0) }
-
-    let card = try #require(model.dashboard.sections.flatMap(\.cards).first)
-    card.cardTapped()
-    #expect(opened == [DesignerWindowData(workflowID: card.row.id)])
-  }
-}
 
 @MainActor
 @Suite

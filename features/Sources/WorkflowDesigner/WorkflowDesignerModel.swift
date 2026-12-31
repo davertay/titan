@@ -1,5 +1,6 @@
 import Observation
 import SQLiteData
+import WindowData
 import WorkflowDatabase
 
 @MainActor

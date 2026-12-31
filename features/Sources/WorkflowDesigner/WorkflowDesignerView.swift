@@ -1,6 +1,7 @@
 import Dependencies
 import Design
 import SwiftUI
+import WindowData
 import WorkflowDatabase
 
 struct WorkflowDesignerView: View {

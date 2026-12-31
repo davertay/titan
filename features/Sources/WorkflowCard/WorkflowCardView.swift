@@ -9,6 +9,8 @@ public struct WorkflowCardView: View {
 
   let model: WorkflowCardModel
 
+  @Environment(\.openWindow)
+  private var openWindow
   @State
   private var isHovered = false
 
@@ -20,7 +22,7 @@ public struct WorkflowCardView: View {
 
   public var body: some View {
     Button {
-      model.cardTapped()
+      model.cardTapped { openWindow(value: $0) }
     } label: {
       HStack(spacing: 14) {
         HStack(alignment: .top, spacing: 14) {

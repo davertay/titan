@@ -3,6 +3,7 @@ import DependenciesTestSupport
 import Foundation
 import SQLiteData
 import Testing
+import WindowData
 import WorkflowDatabase
 
 @testable import WorkflowDesigner

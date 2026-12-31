@@ -12,7 +12,7 @@
       models = withDependencies {
         $0.date.now = WorkflowRow.previewNow
       } operation: {
-        Self.rows.map { WorkflowCardModel(row: $0) }
+        Self.rows.map(WorkflowCardModel.init)
       }
     }
 
