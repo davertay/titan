@@ -18,7 +18,7 @@ public struct AppContentView: View {
     WorkflowDashboardView(model: model.dashboard)
       .frame(minHeight: 320)
       .onAppear {
-        model.openDesigner = { openWindow(value: $0) }
+        model.openDesigner = { [openWindow] in openWindow(value: $0) }
       }
   }
 }
