@@ -178,7 +178,32 @@ struct RoundTripTests {
     #expect(lines.contains { $0.contains("Host stderr: ") && $0.contains(problem) })
   }
 
-  /// The real host, with a driver that reports a diagnostic for each prompt.
+  @Test(arguments: [("throw", "TypeError"), ("reject", "RangeError")])
+  func crashedHostFailsPromptAndLeavesDiagnosticInTitandLog(word: String, type: String) async throws {
+    let script = try faultyHost()
+    let port = try freePort()
+    let titand = try await startTitand(port: port, environment: testEnvironment(port: port, host: script.url))
+
+    let titanctl = try Executable("titanctl", ["prompt", "\(word) private-content"], environment: testEnvironment(port: port))
+    #expect(await titanctl.exitStatus() == 1)
+    let output = titanctl.output()
+    #expect(output.stdout.isEmpty)
+    #expect(output.stderr.contains("(turnFailed)"))
+    #expect(!output.all.contains("private-content"))
+    let sessionID = try #require(output.stderr.firstMatch(of: /Session: (\S+)\n/)?.1)
+
+    titand.signal(SIGTERM)
+    #expect(await titand.exitStatus() == 0)
+    let log = titand.output().all
+    let diagnostic = try Regex(#"Host diagnostic at src/faulty-driver\.ts:\d+: Uncaught \#(type)"#)
+    let entry = try #require(log.split(separator: "\n").first { $0.contains(diagnostic) })
+    #expect(entry.contains(" error "))
+    #expect(entry.contains("session=\(sessionID)"))
+    #expect(log.contains("The host exited with code 1."))
+    #expect(!log.contains("private-content"))
+  }
+
+  /// The real host, with a driver that causes problems on request.
   private func faultyHost() throws -> HostScript {
     try HostScript(#"exec '\#(compiledHost().path)' "$1" "$2" "$3" "$4" --driver faulty"#)
   }

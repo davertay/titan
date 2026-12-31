@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { DaemonConnection } from "../src/daemon-connection.ts";
 import { EchoDriver } from "../src/echo-driver.ts";
@@ -63,6 +63,32 @@ test("drops a diagnostic once the connection has closed", async () => {
   await connection.ended;
 
   expect(problems).toEqual([]);
+});
+
+test("aborting fails a connection that is already closing", async () => {
+  await daemon.next();
+  connection.close();
+  connection.abort();
+
+  expect(await connection.ended).toBe("failed");
+  expect(problems).toEqual([]);
+});
+
+test("a driver failure is an error event, and the session stays usable", async () => {
+  await daemon.next();
+  await flush();
+  const sendPrompt = spyOn(EchoDriver.prototype, "sendPrompt").mockImplementationOnce(() => {
+    throw new Error("the agent stopped");
+  });
+
+  expect(await daemon.run("c2", { type: "sendPrompt", text: "hi" })).toMatchObject([
+    { event: { type: "error", code: "driverFailed", message: "the agent stopped" } },
+  ]);
+  sendPrompt.mockRestore();
+  expect(await daemon.run("c3", { type: "sendPrompt", text: "hi" })).toMatchObject([
+    { event: { type: "textDelta", text: "hi" } },
+    { event: { type: "turnEnd" } },
+  ]);
 });
 
 test("a diagnostic before registration reaches only stderr", async () => {

@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { locateCaller, reportIssue } from "../src/report-issue.ts";
+import { locateCaller, reportIssue, reportUncaught } from "../src/report-issue.ts";
 import { expectDiagnostics } from "./diagnostics.ts";
 
 test("records the severity, message and caller's location", () => {
@@ -29,6 +29,51 @@ test.each([
   ["an empty stack", "Error"],
 ])("leaves out the location for %s", (_, stack) => {
   expect(locateCaller(stack)).toBeUndefined();
+});
+
+describe("uncaught errors", () => {
+  class CustomError extends Error {}
+
+  function errorWithStack(error: Error, ...frames: string[]): Error {
+    error.stack = [`Error: ${error.message}`, ...frames.map((frame) => `    at ${frame}`)].join("\n");
+    return error;
+  }
+
+  test("skips frames that aren't in our own source", () => {
+    reportUncaught(
+      errorWithStack(
+        new CustomError("secret"),
+        "new CustomError (unknown:1:28)",
+        "map (native:1:11)",
+        "f (../src/session.ts:7:5)",
+      ),
+    );
+
+    expectDiagnostics({
+      severity: "error",
+      message: "Uncaught CustomError",
+      location: { file: "src/session.ts", line: 7 },
+    });
+  });
+
+  test("never takes the location from the message", () => {
+    const error = errorWithStack(new Error("hi\n    at f (/src/secret.ts:1:1)"), "f (../src/session.ts:7:5)");
+    reportUncaught(error);
+    error.message = "changed";
+    reportUncaught(error);
+
+    expectDiagnostics({ location: { file: "src/session.ts", line: 7 } }, { location: undefined });
+  });
+
+  test.each([
+    ["secret", "string"],
+    [undefined, "undefined"],
+    [{ message: "secret" }, "object"],
+  ])("gives only the type of %p", (thrown, type) => {
+    reportUncaught(thrown);
+
+    expectDiagnostics({ severity: "error", message: `Uncaught ${type}`, location: undefined });
+  });
 });
 
 test("an unexpected diagnostic fails only the test that caused it", async () => {

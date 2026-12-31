@@ -33,7 +33,7 @@ export class DaemonConnection {
   readonly #token: string;
   readonly #report: (problem: string) => void;
   #registered = false;
-  /** Set once, when the connection starts to end. */
+  /** Set when the connection starts to end. After that, only `abort` changes it. */
   #outcome: Outcome | undefined;
 
   /** `report` gets each problem as it happens, including the one behind a "failed" outcome. */
@@ -54,6 +54,12 @@ export class DaemonConnection {
 
   close(): void {
     this.#end("closed");
+  }
+
+  /** Closes the connection as failed, even if it was already closing. The caller reports why. */
+  abort(): void {
+    this.#end("failed");
+    this.#outcome = "failed";
   }
 
   /** Does nothing unless the host is registered. */
@@ -104,7 +110,8 @@ export class DaemonConnection {
     }
     switch (message.type) {
       case "command":
-        this.#session.handle(message).catch((error) => this.#fail(describeError(error)));
+        // A rejection is a bug in the host, so it is left to the process's crash handler.
+        void this.#session.handle(message);
         break;
       case "unknown":
         this.#report(`ignored a message of unknown type "${typeName(message.raw)}"`);
@@ -134,7 +141,7 @@ export class DaemonConnection {
   #end(outcome: Outcome, socketCode = closeCode.goingAway): void {
     if (this.#outcome) return;
     this.#outcome = outcome;
-    const finish = () => this.#ended.resolve(outcome);
+    const finish = () => this.#ended.resolve(this.#outcome ?? outcome);
     if (this.#socket.readyState !== WebSocket.OPEN) return finish();
     this.#socket.on("close", finish);
     setTimeout(finish, closeTimeoutMilliseconds);
