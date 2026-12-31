@@ -125,6 +125,15 @@ struct NewWorkflowModelTests {
   }
 
   @Test
+  func submittingALabelSearchPrefersTheExactMatch() {
+    let model = makeModel()
+    model.draft.labels = ["build", "ui"]
+    model.labelSearch = "UI"
+    model.labelSearchSubmitted()
+    #expect(model.draft.labels == ["build"])
+  }
+
+  @Test
   func attachmentsAreAddedOnce() {
     let model = makeModel()
     let file = URL(filePath: "/tmp/notes.md")

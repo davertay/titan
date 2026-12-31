@@ -62,8 +62,12 @@ final class NewWorkflowModel {
   /// The searched-for label, if it doesn't exist yet.
   var newLabel: String? {
     guard !trimmedLabelSearch.isEmpty else { return nil }
-    let exists = matchingLabels.contains { $0.localizedCaseInsensitiveCompare(trimmedLabelSearch) == .orderedSame }
-    return exists ? nil : trimmedLabelSearch
+    return exactlyMatchingLabel == nil ? trimmedLabelSearch : nil
+  }
+
+  private var exactlyMatchingLabel: String? {
+    matchingLabels.first { $0 == trimmedLabelSearch }
+      ?? matchingLabels.first { $0.localizedCaseInsensitiveCompare(trimmedLabelSearch) == .orderedSame }
   }
 
   private var trimmedLabelSearch: String { labelSearch.trimmingCharacters(in: .whitespaces) }
@@ -83,7 +87,7 @@ final class NewWorkflowModel {
   }
 
   func labelSearchSubmitted() {
-    guard !trimmedLabelSearch.isEmpty, let label = newLabel ?? matchingLabels.first else { return }
+    guard let label = exactlyMatchingLabel ?? newLabel else { return }
     labelTapped(label)
     labelSearch = ""
   }
