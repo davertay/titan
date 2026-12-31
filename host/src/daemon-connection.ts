@@ -33,8 +33,8 @@ export class DaemonConnection {
   readonly #token: string;
   readonly #report: (problem: string) => void;
   #registered = false;
-  /** Set when the connection starts to end. After that, only `abort` changes it. */
-  #outcome: Outcome | undefined;
+  /** Set once, when the connection starts to end. After that, only `abort` changes the outcome. */
+  #ending: { outcome: Outcome } | undefined;
 
   /** `report` gets each problem as it happens, including the one behind a "failed" outcome. */
   constructor({ daemon, sessionId, driver, token }: LaunchSettings, report: (problem: string) => void) {
@@ -58,8 +58,8 @@ export class DaemonConnection {
 
   /** Closes the connection as failed, even if it was already closing. The caller reports why. */
   abort(): void {
-    this.#end("failed");
-    this.#outcome = "failed";
+    if (this.#ending) this.#ending.outcome = "failed";
+    else this.#end("failed");
   }
 
   /** Does nothing unless the host is registered. */
@@ -100,7 +100,7 @@ export class DaemonConnection {
   }
 
   #receive(data: WebSocket.RawData, isBinary: boolean): void {
-    if (this.#outcome) return;
+    if (this.#ending) return;
     let message: DaemonMessage;
     try {
       message = decode(data, isBinary);
@@ -120,7 +120,7 @@ export class DaemonConnection {
   }
 
   #send(message: HostMessage): void {
-    if (!this.#outcome) this.#socket.send(JSON.stringify(encodeHostMessage(message)));
+    if (!this.#ending) this.#socket.send(JSON.stringify(encodeHostMessage(message)));
   }
 
   #handleClose(code: number, reason: Buffer): void {
@@ -133,15 +133,16 @@ export class DaemonConnection {
   }
 
   #fail(problem: string, socketCode?: number): void {
-    if (!this.#outcome) this.#report(problem);
+    if (!this.#ending) this.#report(problem);
     this.#end("failed", socketCode);
   }
 
-  /** Gives an open connection a moment to close cleanly. Only the first call counts. */
+  /** Gives an open connection a moment to close cleanly. */
   #end(outcome: Outcome, socketCode = closeCode.goingAway): void {
-    if (this.#outcome) return;
-    this.#outcome = outcome;
-    const finish = () => this.#ended.resolve(this.#outcome ?? outcome);
+    if (this.#ending) return;
+    const ending = { outcome };
+    this.#ending = ending;
+    const finish = () => this.#ended.resolve(ending.outcome);
     if (this.#socket.readyState !== WebSocket.OPEN) return finish();
     this.#socket.on("close", finish);
     setTimeout(finish, closeTimeoutMilliseconds);
