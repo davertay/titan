@@ -32,19 +32,39 @@ final class HostErrorLog: Sendable {
       var lines = pending.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
       let rest = lines.removeLast()
       lines.forEach(log)
-      if isLast || rest.count >= Self.maxLineLength {
+      if isLast {
         log(rest)
         pending = Data()
+      } else if rest.count >= Self.maxLineLength {
+        // Redact first: the end of a whole token can also be the start of another.
+        let redacted = redact(rest)
+        let held = lengthOfTokenStart(endingIn: redacted)
+        log(redacted.dropLast(held))
+        pending = Data(redacted.suffix(held))
       } else {
         pending = Data(rest)
       }
     }
   }
 
+  private func redact(_ line: Data) -> Data {
+    let token = Data(credentials.token.rawValue.utf8)
+    var line = line
+    while let range = line.range(of: token) {
+      line.replaceSubrange(range, with: Data("<token>".utf8))
+    }
+    return line
+  }
+
+  /// The length of the longest incomplete token that `text` ends with.
+  private func lengthOfTokenStart(endingIn text: Data) -> Int {
+    let token = credentials.token.rawValue.utf8
+    return (1..<token.count).last { text.suffix($0).elementsEqual(token.prefix($0)) } ?? 0
+  }
+
   private func log(_ line: Data) {
-    let text = String(decoding: line, as: UTF8.self)
+    let text = String(decoding: redact(line), as: UTF8.self)
       .trimmingCharacters(in: .whitespacesAndNewlines)
-      .replacingOccurrences(of: credentials.token.rawValue, with: "<token>")
     guard !text.isEmpty else { return }
     logger.info("Host stderr: \(text)", metadata: ["session": "\(credentials.sessionID)"])
   }
