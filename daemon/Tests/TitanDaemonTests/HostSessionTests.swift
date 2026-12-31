@@ -1,0 +1,504 @@
+import ClientProtocol
+import DaemonClient
+import Dependencies
+import DependenciesTestSupport
+import Foundation
+import HostProtocol
+import Testing
+
+@testable import TitanDaemon
+
+@Suite(
+  .dependencies {
+    $0.continuousClock = ContinuousClock()
+    $0.uuid = .init { UUID() }
+  },
+  .timeLimit(.minutes(1))
+)
+struct HostSessionTests {
+  @Test
+  func streamsRepliesToPromptsOnOneConnection() async throws {
+    try await withHosts { hosts in
+      let (session, host) = try await hosts.startSession()
+      for prompt in ["first", "second"] {
+        let events = try await session.send(prompt)
+        let (text, command) = try await host.nextPrompt()
+        #expect(text == prompt)
+        try await host.send(.textDelta(.init(text: "\(prompt) ")), answering: command)
+        try await host.send(.textDelta(.init(text: "reply")), answering: command)
+        try await host.send(.turnEnd(.init(reason: .completed)), answering: command)
+        #expect(try await Self.collect(events) == [.text("\(prompt) "), .text("reply")])
+      }
+    }
+  }
+
+  @Test
+  func clientGetsReplyFromHost() async throws {
+    try await withHosts { hosts in
+      let client = try await DaemonClient(settings: ConnectionSettings(port: hosts.port, token: testToken))
+      async let starting = client.startSession()
+      let credentials = try await hosts.provisioner.nextLaunch()
+      let host = TestHost(port: hosts.port, token: credentials.token)
+      try await host.start(sessionID: credentials.sessionID)
+
+      let id = try await starting
+      async let reply = client.sendPrompt("hi", sessionID: id).reduce("", +)
+      let (text, command) = try await host.nextPrompt()
+      try await host.send(.textDelta(.init(text: text)), answering: command)
+      try await host.send(.turnEnd(.init(reason: .completed)), answering: command)
+      #expect(try await reply == "hi")
+    }
+  }
+
+  @Test
+  func refusesPromptDuringTurn() async throws {
+    try await withHosts { hosts in
+      let (session, host) = try await hosts.startSession()
+      let events = try await session.send("first")
+      await #expect(throws: AgentSessionError.busy) { try await session.send("second") }
+      let (_, command) = try await host.nextPrompt()
+      try await host.send(.turnEnd(.init(reason: .completed)), answering: command)
+      #expect(try await Self.collect(events) == [])
+    }
+  }
+
+  @Test
+  func hostErrorFailsStart() async throws {
+    try await withHosts { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      let host = TestHost(port: hosts.port, token: credentials.token)
+      try await host.register(sessionID: credentials.sessionID)
+      try await host.send(.error(.init(code: .driverFailed, message: "No ink")), answering: try await host.nextCommand())
+      await #expect(throws: AgentSessionError.startFailed(reason: "No ink")) { try await starting.value }
+      #expect(try await host.closure().code == 1000)
+      #expect(await hosts.accepts(credentials.token) == false)
+    }
+  }
+
+  @Test
+  func sessionAcceptsPromptAfterHostErrorFailsTurn() async throws {
+    try await withHosts { hosts in
+      let (session, host) = try await hosts.startSession()
+      let failing = try await session.send("first")
+      let (_, first) = try await host.nextPrompt()
+      try await host.send(.error(.init(code: .driverFailed, message: "No ink")), answering: first)
+      await #expect(throws: AgentSessionError.turnFailed(reason: "No ink")) { try await Self.collect(failing) }
+
+      let events = try await session.send("second")
+      let (_, second) = try await host.nextPrompt()
+      try await host.send(.textDelta(.init(text: "late")), answering: first)
+      try await host.send(.textDelta(.init(text: "fine")), answering: second)
+      try await host.send(.turnEnd(.init(reason: .completed)), answering: second)
+      #expect(try await Self.collect(events) == [.text("fine")])
+    }
+  }
+
+  @Test
+  func toleratesUnknownMessagesAndEvents() async throws {
+    try await withHosts { hosts in
+      let (session, host) = try await hosts.startSession()
+      let events = try await session.send("hi")
+      let (_, command) = try await host.nextPrompt()
+      try await host.send(.unknown(["type": "later"]))
+      try await host.send(.unknown(["type": "later"]), answering: command)
+      try await host.send(.textDelta(.init(text: "hi")), answering: command)
+      try await host.send(.turnEnd(.init(reason: .unknown("later"))), answering: command)
+      #expect(try await Self.collect(events) == [.text("hi")])
+    }
+  }
+
+  @Test(
+    arguments: [
+      .string("not json"),
+      .string(#"{"type":"register","protocolVersion":1}"#),
+      .string(#"{"type":"later"}"#),
+      .string(#"{"type":"event","seq":1,"commandId":"c1","event":{"type":"sessionStarted"}}"#),
+      .data(Data(#"{"type":"register","protocolVersion":1,"sessionId":"s1"}"#.utf8)),
+    ] as [URLSessionWebSocketTask.Message]
+  )
+  func refusesConnectionThatDoesNotRegisterFirst(message: URLSessionWebSocketTask.Message) async throws {
+    try await withHosts { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      let host = TestHost(port: hosts.port, token: credentials.token)
+      try await host.send(message)
+      let refusal = HostRefusal.notRegistered
+      #expect(try await host.closure() == .init(code: 1007, reason: refusal.reason))
+      #expect(hosts.log.text.contains(refusal.reason))
+      starting.cancel()
+    }
+  }
+
+  @Test
+  func refusesWrongSessionID() async throws {
+    try await withHosts { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      let host = TestHost(port: hosts.port, token: credentials.token)
+      // A confused host could send its token here, so what it sent mustn't be logged.
+      try await host.register(sessionID: credentials.token.rawValue)
+      let refusal = HostRefusal.wrongSession
+      #expect(try await host.closure() == .init(code: 1008, reason: refusal.reason))
+      #expect(hosts.log.text.contains(refusal.reason))
+      starting.cancel()
+    }
+  }
+
+  @Test
+  func tokenWorksOnlyForItsOwnSession() async throws {
+    try await withHosts { hosts in
+      let (firstStart, first) = try await hosts.launch()
+      let (secondStart, second) = try await hosts.launch()
+      let host = TestHost(port: hosts.port, token: first.token)
+      try await host.register(sessionID: second.sessionID)
+      #expect(try await host.closure().code == 1008)
+      firstStart.cancel()
+      secondStart.cancel()
+    }
+  }
+
+  @Test(arguments: [
+    (HostProtocolConstants.protocolVersion, 1008, HostRefusal.alreadyConnected),
+    (99, 4001, HostRefusal.unsupportedVersion(99)),
+  ])
+  func refusesSecondConnectionWithoutDisturbingFirst(version: Int, code: Int, refusal: HostRefusal) async throws {
+    try await withHosts { hosts in
+      let (session, host) = try await hosts.startSession()
+      let events = try await session.send("hi")
+      let (_, command) = try await host.nextPrompt()
+
+      let second = TestHost(port: hosts.port, token: try #require(hosts.token(for: session)))
+      try await second.register(sessionID: session.id, protocolVersion: version)
+      #expect(try await second.closure() == .init(code: code, reason: refusal.reason))
+      #expect(hosts.log.text.contains(refusal.reason))
+
+      try await host.send(.textDelta(.init(text: "still here")), answering: command)
+      try await host.send(.turnEnd(.init(reason: .completed)), answering: command)
+      #expect(try await Self.collect(events) == [.text("still here")])
+    }
+  }
+
+  @Test
+  func unsupportedVersionFailsStart() async throws {
+    try await withHosts { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      let host = TestHost(port: hosts.port, token: credentials.token)
+      try await host.register(sessionID: credentials.sessionID, protocolVersion: 2)
+      let reason = "Host protocol version 2 is unsupported. This daemon supports version 1."
+      #expect(try await host.closure() == .init(code: HostProtocolConstants.unsupportedVersionCloseCode, reason: reason))
+      let error = await #expect(throws: AgentSessionError.self) { try await starting.value }
+      #expect(error?.localizedDescription == "The session couldn't start (see the daemon's log): \(reason)")
+      #expect(hosts.log.text.contains(reason))
+      #expect(await hosts.accepts(credentials.token) == false)
+    }
+  }
+
+  @Test
+  func refusalReasonsFitInWebSocketClose() {
+    let refusals: [HostRefusal] = [.notRegistered, .wrongSession, .alreadyConnected, .sessionEnded, .unsupportedVersion(.min)]
+    for refusal in refusals {
+      #expect(refusal.reason.utf8.count <= 123)
+    }
+  }
+
+  @Test
+  func lostConnectionFailsTurnAndEndsSession() async throws {
+    try await withHosts { hosts in
+      let (session, host) = try await hosts.startSession()
+      let token = try #require(hosts.token(for: session))
+      let events = try await session.send("hi")
+      let (_, command) = try await host.nextPrompt()
+      try await host.send(.textDelta(.init(text: "partial")), answering: command)
+      host.close()
+
+      let ended = AgentSessionError.ended(reason: "The host's connection closed.")
+      await #expect(throws: ended) { try await Self.collect(events) }
+      await session.waitUntilEnded()
+      await #expect(throws: ended) { try await session.send("again") }
+      #expect(await hosts.accepts(token) == false)
+      #expect(hosts.log.text.contains("The host's connection closed."))
+    }
+  }
+
+  @Test
+  func lostConnectionFailsStartOfHostThatKeepsRunning() async throws {
+    let clock = TestClock()
+    try await withHosts(clock: clock) { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      let host = TestHost(port: hosts.port, token: credentials.token)
+      try await host.register(sessionID: credentials.sessionID)
+      _ = try await host.nextCommand()
+      host.close()
+      try await hosts.waitForNoConnections()
+      await clock.advance(by: HostSession.exitCodeLimit)
+      await #expect(throws: AgentSessionError.startFailed(reason: "The host's connection closed.")) { try await starting.value }
+      try await hosts.expectCleanEnd(credentials, reason: "The host's connection closed.")
+    }
+  }
+
+  @Test
+  func exitAfterLostConnectionGivesExitCodeOfFailedStart() async throws {
+    try await withHosts(clock: TestClock()) { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      let host = TestHost(port: hosts.port, token: credentials.token)
+      try await host.register(sessionID: credentials.sessionID)
+      _ = try await host.nextCommand()
+      host.close()
+      try await hosts.waitForNoConnections()
+      hosts.provisioner.process(for: credentials.sessionID)?.exit(.exited(code: 3))
+      await #expect(throws: AgentSessionError.startFailed(reason: "The host exited with code 3.")) { try await starting.value }
+      try await hosts.expectCleanEnd(credentials, reason: "The host exited with code 3.")
+    }
+  }
+
+  @Test
+  func exitBeforeRegisteringFailsStart() async throws {
+    try await withHosts(clock: TestClock()) { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      hosts.provisioner.process(for: credentials.sessionID)?.exit(.exited(code: 3))
+      await #expect(throws: AgentSessionError.startFailed(reason: "The host exited with code 3.")) { try await starting.value }
+      try await hosts.expectCleanEnd(credentials, reason: "The host exited with code 3.")
+    }
+  }
+
+  @Test(arguments: [
+    (false, "The host didn't connect within 15 seconds."),
+    (true, "The host connected, but didn't start the session within 15 seconds."),
+  ])
+  func startFailsAfterFifteenSeconds(registers: Bool, reason: String) async throws {
+    let clock = TestClock()
+    try await withHosts(clock: clock) { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      let host = TestHost(port: hosts.port, token: credentials.token)
+      if registers {
+        try await host.register(sessionID: credentials.sessionID)
+        _ = try await host.nextCommand()
+      }
+      await clock.advance(by: .milliseconds(14_900))
+      #expect(!hosts.log.text.contains("Session ended"))
+      #expect(hosts.provisioner.process(for: credentials.sessionID)?.isRunning == true)
+
+      await clock.advance(by: .milliseconds(100))
+      await #expect(throws: AgentSessionError.startFailed(reason: reason)) { try await starting.value }
+      try await hosts.expectCleanEnd(credentials, reason: reason)
+    }
+  }
+
+  @Test
+  func startedSessionHasNoTimeLimit() async throws {
+    let clock = TestClock()
+    try await withHosts(clock: clock) { hosts in
+      let (session, host) = try await hosts.startSession()
+      await clock.advance(by: .seconds(3600))
+      let events = try await session.send("hi")
+      let (_, command) = try await host.nextPrompt()
+      await clock.advance(by: .seconds(3600))
+      try await host.send(.turnEnd(.init(reason: .completed)), answering: command)
+      #expect(try await Self.collect(events) == [])
+    }
+  }
+
+  @Test(arguments: [true, false])
+  func deadHostEndsSessionOnce(exitsFirst: Bool) async throws {
+    try await withHosts(clock: TestClock()) { hosts in
+      let (session, host) = try await hosts.startSession()
+      let credentials = try #require(hosts.provisioner.allCredentials.first)
+      let process = try #require(hosts.provisioner.process(for: session.id))
+      let events = try await session.send("hi")
+      _ = try await host.nextPrompt()
+
+      let reason: String
+      if exitsFirst {
+        reason = "The host was killed by signal 9."
+        process.exit(.killed(signal: SIGKILL))
+      } else {
+        reason = "The host's connection closed."
+        host.close()
+      }
+      await #expect(throws: AgentSessionError.ended(reason: reason)) { try await Self.collect(events) }
+      if exitsFirst { host.close() }
+      try await hosts.waitForNoConnections()
+      try await hosts.log.waitFor("Host exited")
+      try await hosts.expectCleanEnd(credentials, reason: reason)
+    }
+  }
+
+  @Test
+  func failureLeavesOtherSessionRunning() async throws {
+    try await withHosts(clock: TestClock()) { hosts in
+      let (doomed, _) = try await hosts.startSession()
+      let (session, host) = try await hosts.startSession()
+      let failing = try await doomed.send("hi")
+      let events = try await session.send("hi")
+      let (_, command) = try await host.nextPrompt()
+      hosts.provisioner.process(for: doomed.id)?.exit(.exited(code: 1))
+      await #expect(throws: AgentSessionError.ended(reason: "The host exited with code 1.")) { try await Self.collect(failing) }
+
+      try await host.send(.textDelta(.init(text: "fine")), answering: command)
+      try await host.send(.turnEnd(.init(reason: .completed)), answering: command)
+      #expect(try await Self.collect(events) == [.text("fine")])
+    }
+  }
+
+  @Test
+  func malformedMessageEndsSession() async throws {
+    try await withHosts { hosts in
+      let (session, host) = try await hosts.startSession()
+      try await host.send(.string(#"{"type":"event"}"#))
+      let reason = "The host sent a malformed message."
+      #expect(try await host.closure() == .init(code: 1007, reason: reason))
+      await session.waitUntilEnded()
+      await #expect(throws: AgentSessionError.ended(reason: reason)) { try await session.send("hi") }
+    }
+  }
+
+  @Test
+  func endingSessionFailsTurnAndClosesConnection() async throws {
+    try await withHosts { hosts in
+      let (session, host) = try await hosts.startSession()
+      let token = try #require(hosts.token(for: session))
+      let events = try await session.send("hi")
+      _ = try await host.nextPrompt()
+      await session.end(reason: "Out of ink")
+      await #expect(throws: AgentSessionError.ended(reason: "Out of ink")) { try await Self.collect(events) }
+      await session.waitUntilEnded()
+      #expect(hosts.provisioner.process(for: session.id)?.isRunning == false)
+      #expect(try await host.closure().code == 1000)
+      #expect(await hosts.accepts(token) == false)
+    }
+  }
+
+  @Test
+  func endingSessionDropsHostThatStoppedResponding() async throws {
+    try await withHosts { hosts in
+      let client = try await DaemonClient(settings: ConnectionSettings(port: hosts.port, token: testToken))
+      // URLSession answers the daemon's close only while something is receiving, and nothing is.
+      let (session, host) = try await hosts.startSession()
+      #expect(try await client.status().hosts == 1)
+      await session.end(reason: "Out of ink")
+      try await hosts.waitForNoConnections()
+      host.close()
+    }
+  }
+
+  @Test
+  func cancellingStartRevokesToken() async throws {
+    try await withHosts { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      #expect(await hosts.accepts(credentials.token))
+      starting.cancel()
+      await #expect(throws: CancellationError.self) { try await starting.value }
+      #expect(hosts.provisioner.process(for: credentials.sessionID)?.isRunning == false)
+      #expect(await hosts.accepts(credentials.token) == false)
+    }
+  }
+
+  @Test
+  func sessionEndedDuringLaunchWaitsForItsHostToStop() async throws {
+    let log = LogRecorder()
+    let session = HostSession(id: "s1", clock: ContinuousClock(), logger: log.logger) {}
+    let process = TestHostProcess()
+    let (launched, launch) = AsyncStream<Never>.makeStream()
+    let (launching, continuation) = AsyncStream<Void>.makeStream()
+    let starting = Task {
+      try await session.start {
+        continuation.yield()
+        for await _ in launched {}
+        return process
+      }
+    }
+    _ = await launching.first { true }
+    await session.end(reason: "Out of ink")
+    let ended = Task {
+      await session.waitUntilEnded()
+      return process.isRunning
+    }
+    try await Task.sleep(for: .milliseconds(50))
+    launch.finish()
+    #expect(await ended.value == false)
+    await #expect(throws: AgentSessionError.startFailed(reason: "Out of ink")) { try await starting.value }
+  }
+
+  @Test
+  func launchesNothingOnceSessionHasEnded() async throws {
+    let session = HostSession(id: "s1", clock: ContinuousClock(), logger: LogRecorder().logger) {}
+    await session.end(reason: "Out of ink")
+    await #expect(throws: AgentSessionError.startFailed(reason: "Out of ink")) {
+      try await session.start {
+        Issue.record("Launched a host")
+        return TestHostProcess()
+      }
+    }
+    await session.waitUntilEnded()
+  }
+
+  /// Runs a daemon that starts sessions on hosts played by `body`, then checks that every host is stopped and no token was logged.
+  private func withHosts(clock: any Clock<Duration> = ContinuousClock(), _ body: (Hosts) async throws -> Void) async throws {
+    let log = LogRecorder()
+    let tokens = InMemoryHostTokenStore()
+    let provisioner = TestHostProvisioner()
+    try await withDependencies {
+      $0.continuousClock = clock
+    } operation: {
+      let launcher = HostSessionLauncher(tokens: tokens, provisioner: provisioner, logger: log.logger)
+      try await withDaemon(hostTokens: tokens, launcher: launcher, logger: log.logger) { port in
+        try await body(Hosts(port: port, provisioner: provisioner, launcher: launcher, log: log))
+      }
+    }
+    #expect(!provisioner.allCredentials.isEmpty)
+    for process in provisioner.allProcesses {
+      _ = await process.waitUntilExit()
+    }
+    for credentials in provisioner.allCredentials {
+      #expect(log.text.contains(credentials.sessionID))
+      #expect(!log.text.contains(credentials.token.rawValue))
+    }
+  }
+
+  private static func collect(_ events: AsyncThrowingStream<AgentEvent, any Error>) async throws -> [AgentEvent] {
+    try await events.reduce(into: []) { $0.append($1) }
+  }
+}
+
+private struct Hosts: Sendable {
+  let port: Int
+  let provisioner: TestHostProvisioner
+  let launcher: HostSessionLauncher
+  let log: LogRecorder
+
+  func token(for session: any AgentSession) -> HostToken? {
+    provisioner.allCredentials.first { $0.sessionID == session.id }?.token
+  }
+
+  /// Begins starting a session, which waits for a host with the returned credentials.
+  func launch() async throws -> (starting: Task<any AgentSession, any Error>, credentials: HostCredentials) {
+    let starting = Task { try await launcher.start() }
+    return (starting, try await provisioner.nextLaunch())
+  }
+
+  func startSession() async throws -> (any AgentSession, TestHost) {
+    let (starting, credentials) = try await launch()
+    let host = TestHost(port: port, token: credentials.token)
+    try await host.start(sessionID: credentials.sessionID)
+    return (try await starting.value, host)
+  }
+
+  func waitForNoConnections() async throws {
+    let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+    while try await client.status().hosts > 0 {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+  }
+
+  /// Checks that the host is stopped, its token is revoked, and the end is logged once.
+  func expectCleanEnd(_ credentials: HostCredentials, reason: String) async throws {
+    let process = try #require(provisioner.process(for: credentials.sessionID))
+    _ = await process.waitUntilExit()
+    #expect(await accepts(credentials.token) == false)
+    let ends = log.text.split(separator: "\n").filter { $0.contains("Session ended") && $0.contains(credentials.sessionID) }
+    #expect(ends.count == 1)
+    #expect(ends.first?.contains(reason) == true)
+  }
+
+  func accepts(_ token: HostToken) async -> Bool {
+    await upgradeStatus(path: "/host", port: port, authorization: "Bearer \(token.rawValue)") == 101
+  }
+}

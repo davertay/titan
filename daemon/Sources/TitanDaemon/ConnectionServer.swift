@@ -8,7 +8,7 @@ import NIOCore
 import ServiceLifecycle
 
 struct ConnectionServer: Service {
-  private static let hostPath = "/host"
+  static let hostPath = "/host"
   private static let maxMessageSize = 1 << 16
   private static let closeTimeoutSeconds: Int64 = 3
 
@@ -17,6 +17,7 @@ struct ConnectionServer: Service {
   let hostTokens: any HostTokenStoring
   let connections: any ConnectionCounting
   let clientHandler: ClientRequestHandler
+  let requests: UnansweredRequests
   let logger: Logger
   let onRunning: @Sendable (Int) async -> Void
 
@@ -55,13 +56,26 @@ struct ConnectionServer: Service {
     case .refused(let status):
       try await RefusedUpgradeHandler.install(on: channel, status: status)
       return .dontUpgrade
-    case .allowed(let peer):
-      return .upgrade([:]) { inbound, outbound, _ in
-        try await withGracefulShutdownHandler {
-          try await serve(peer, inbound, outbound)
-        } onGracefulShutdown: {
-          closeAfterTimeout(channel)
-        }
+    case .client:
+      return upgrade(channel, for: .client) { inbound, outbound in try await serveClient(inbound, outbound) }
+    case .host(let session):
+      let connection = HostConnection(session: session, maxMessageSize: Self.maxMessageSize, logger: logger) { closeAfterTimeout(channel) }
+      return upgrade(channel, for: .host) { inbound, outbound in try await connection.serve(inbound, outbound) }
+    }
+  }
+
+  private func upgrade(
+    _ channel: any Channel,
+    for peer: Peer,
+    serve: @escaping @Sendable (WebSocketInboundStream, WebSocketOutboundWriter) async throws -> Void
+  ) -> ShouldUpgradeResult<WebSocketDataHandler<HTTP1WebSocketUpgradeChannel.Context>> {
+    .upgrade([:]) { inbound, outbound, _ in
+      connections.opened(peer)
+      defer { connections.closed(peer) }
+      try await withGracefulShutdownHandler {
+        try await serve(inbound, outbound)
+      } onGracefulShutdown: {
+        closeAfterTimeout(channel)
       }
     }
   }
@@ -71,30 +85,26 @@ struct ConnectionServer: Service {
     channel.eventLoop.scheduleTask(in: .seconds(Self.closeTimeoutSeconds)) { channel.close(promise: nil) }
   }
 
-  private func serve(_ peer: Peer, _ inbound: WebSocketInboundStream, _ outbound: WebSocketOutboundWriter) async throws {
-    connections.opened(peer)
-    defer { connections.closed(peer) }
-    switch peer {
-    case .client: try await serveClient(inbound, outbound)
-    case .host: try await serveHost(inbound)
-    }
-  }
-
+  /// Handles requests side by side, so that a long turn doesn't hold up the others.
   private func serveClient(_ inbound: WebSocketInboundStream, _ outbound: WebSocketOutboundWriter) async throws {
-    for try await message in inbound.messages(maxSize: Self.maxMessageSize) {
-      let reply =
-        switch message {
-        case .text(let text): clientHandler.reply(to: text)
-        case .binary: ClientReply.error(.init(id: nil, code: .invalid, message: "Send messages as text frames."))
-        }
+    let send: ClientRequestHandler.Send = { reply in
       let data = try JSONEncoder().encode(reply)
       try await outbound.write(.text(String(decoding: data, as: UTF8.self)))
     }
-  }
-
-  /// Keeps the connection open and discards what the host sends.
-  private func serveHost(_ inbound: WebSocketInboundStream) async throws {
-    for try await _ in inbound {}
+    try await withThrowingDiscardingTaskGroup { group in
+      for try await message in inbound.messages(maxSize: Self.maxMessageSize) {
+        group.addTask {
+          await requests.answer {
+            // Sending fails only once the connection is ending, which also ends the loop.
+            switch message {
+            case .text(let text): try? await clientHandler.handle(text, send: send)
+            case .binary: try? await send(.error(.init(id: nil, code: .invalid, message: "Send messages as text frames.")))
+            }
+          }
+        }
+      }
+      group.cancelAll()
+    }
   }
 
   /// Answers requests that don't ask for a WebSocket.
@@ -103,7 +113,7 @@ struct ConnectionServer: Service {
     for path in [ConnectionSettings.clientPath, Self.hostPath] {
       router.get(RouterPath(path)) { request, _ in
         switch access(for: request.head) {
-        case .allowed: Response(status: .upgradeRequired)
+        case .client, .host: Response(status: .upgradeRequired)
         case .refused(let status): Response(status: status)
         }
       }
@@ -112,14 +122,18 @@ struct ConnectionServer: Service {
   }
 
   private enum Access {
-    case allowed(Peer)
+    case client
+    case host(HostSession)
     case refused(HTTPResponse.Status)
   }
 
   private func access(for request: HTTPRequest) -> Access {
     guard let peer = Self.peer(for: request) else { return .refused(.notFound) }
-    guard let token = Self.bearerToken(in: request), isAuthorized(token, as: peer) else { return .refused(.unauthorized) }
-    return .allowed(peer)
+    guard let token = Self.bearerToken(in: request) else { return .refused(.unauthorized) }
+    switch peer {
+    case .client: return clientAuthorizer.isAuthorized(token) ? .client : .refused(.unauthorized)
+    case .host: return hostTokens.session(for: token).map(Access.host) ?? .refused(.unauthorized)
+    }
   }
 
   private static func peer(for request: HTTPRequest) -> Peer? {
@@ -128,13 +142,6 @@ struct ConnectionServer: Service {
     case ConnectionSettings.clientPath: return .client
     case hostPath: return .host
     default: return nil
-    }
-  }
-
-  private func isAuthorized(_ token: String, as peer: Peer) -> Bool {
-    switch peer {
-    case .client: clientAuthorizer.isAuthorized(token)
-    case .host: hostTokens.isAuthorized(token)
     }
   }
 

@@ -9,10 +9,12 @@ protocol ClientAuthorizing: Sendable {
   func isAuthorized(_ token: String) -> Bool
 }
 
-/// Tokens can be added while the daemon runs.
+/// Tokens can be added and revoked while the daemon runs.
 protocol HostTokenStoring: Sendable {
-  func add(_ token: HostToken)
-  func isAuthorized(_ token: String) -> Bool
+  func add(_ token: HostToken, for session: HostSession)
+  func revoke(_ token: HostToken)
+  /// Returns `nil` unless the token is valid.
+  func session(for token: String) -> HostSession?
 }
 
 /// Each `opened` must be followed by one `closed`.

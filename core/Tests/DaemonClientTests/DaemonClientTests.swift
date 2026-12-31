@@ -70,6 +70,69 @@ struct DaemonClientTests {
   }
 
   @Test
+  func startsSession() async throws {
+    let client = try await makeClient()
+    async let id = client.startSession()
+    try await socket.waitForSentCount(1)
+    try socket.deliver(.reply(.init(id: firstID, result: .sessionStarted(.init(sessionID: "s1")))))
+    #expect(try await id == "s1")
+  }
+
+  @Test
+  func streamsReplyWhileAnsweringOtherRequests() async throws {
+    let client = try await makeClient()
+    var reply = await client.sendPrompt("hi", sessionID: "s1").makeAsyncIterator()
+    try await socket.waitForSentCount(1)
+    try socket.deliver(.update(.init(id: firstID, text: "one")))
+    #expect(try await reply.next() == "one")
+
+    async let status = client.status()
+    try await socket.waitForSentCount(2)
+    try socket.deliver(.reply(.init(id: secondID, result: .status(self.status(uptime: 1)))))
+    #expect(try await status.uptime == 1)
+
+    try socket.deliver(.update(.init(id: firstID, text: "two")))
+    try socket.deliver(.reply(.init(id: firstID, result: .turnCompleted)))
+    #expect(try await reply.next() == "two")
+    #expect(try await reply.next() == nil)
+  }
+
+  @Test
+  func failedTurnThrowsAfterItsText() async throws {
+    let client = try await makeClient()
+    var reply = await client.sendPrompt("hi", sessionID: "s1").makeAsyncIterator()
+    try await socket.waitForSentCount(1)
+    try socket.deliver(.update(.init(id: firstID, text: "one")))
+    try socket.deliver(.error(.init(id: firstID, code: .turnFailed, message: "No")))
+    #expect(try await reply.next() == "one")
+    await #expect(throws: DaemonClientError.refused(code: .turnFailed, message: "No")) { try await reply.next() }
+  }
+
+  @Test
+  func droppedConnectionEndsStreamWithError() async throws {
+    let client = try await makeClient()
+    var reply = await client.sendPrompt("hi", sessionID: "s1").makeAsyncIterator()
+    try await socket.waitForSentCount(1)
+    try socket.deliver(.update(.init(id: firstID, text: "one")))
+    #expect(try await reply.next() == "one")
+    socket.close()
+    await #expect(throws: DaemonClientError.disconnected) { try await reply.next() }
+
+    var later = await client.sendPrompt("hi", sessionID: "s1").makeAsyncIterator()
+    await #expect(throws: DaemonClientError.disconnected) { try await later.next() }
+  }
+
+  @Test
+  func streamKeepsConnectionOpenWithoutClient() async throws {
+    var client: DaemonClient? = try await makeClient()
+    var reply = try #require(await client?.sendPrompt("hi", sessionID: "s1")).makeAsyncIterator()
+    client = nil
+    try await socket.waitForSentCount(1)
+    try socket.deliver(.update(.init(id: firstID, text: "one")))
+    #expect(try await reply.next() == "one")
+  }
+
+  @Test
   func unreachableDaemon() async throws {
     // Port 1 is reserved, so nothing listens on it.
     let settings = ConnectionSettings(port: 1, token: ClientToken(rawValue: "secret")!)

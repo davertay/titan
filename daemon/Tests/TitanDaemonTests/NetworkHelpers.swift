@@ -42,12 +42,42 @@ func silentWebSocket(path: String, port: Int, token: String) throws -> Int32 {
   return descriptor
 }
 
-/// Opens a TCP connection, or returns `nil` if it is refused or takes over a second. The caller closes it.
-func tcpConnection(to address: String, port: Int) -> Int32? {
+/// Sends a short message on a socket from `silentWebSocket`.
+func sendMessage(_ text: String, on descriptor: Int32) {
+  let length = UInt16(text.utf8.count)
+  // Clients must mask what they send. A mask of zeros leaves it readable.
+  let header: [UInt8] = [0x81, 0x80 | 126, UInt8(length >> 8), UInt8(length & 0xFF), 0, 0, 0, 0]
+  let frame = header + Array(text.utf8)
+  #expect(send(descriptor, frame, frame.count, 0) == frame.count)
+}
+
+/// Picks a port below the range the system assigns from, so that a test running in parallel can't be given it.
+func freePort() throws -> Int {
+  for _ in 0..<100 {
+    let port = Int.random(in: 20_000..<49_152)
+    let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+    defer { close(descriptor) }
+    var address = try #require(socketAddress("127.0.0.1", port: port))
+    let result = withUnsafePointer(to: &address) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+    }
+    if result == 0 { return port }
+  }
+  throw POSIXError(.EADDRINUSE)
+}
+
+/// Returns `nil` if `address` isn't an IPv4 address.
+private func socketAddress(_ address: String, port: Int) -> sockaddr_in? {
   var socketAddress = sockaddr_in()
   socketAddress.sin_family = sa_family_t(AF_INET)
   socketAddress.sin_port = in_port_t(port).bigEndian
   guard inet_pton(AF_INET, address, &socketAddress.sin_addr) == 1 else { return nil }
+  return socketAddress
+}
+
+/// Opens a TCP connection, or returns `nil` if it is refused or takes over a second. The caller closes it.
+func tcpConnection(to address: String, port: Int) -> Int32? {
+  guard var socketAddress = socketAddress(address, port: port) else { return nil }
   let descriptor = socket(AF_INET, SOCK_STREAM, 0)
   var seconds: Int32 = 1
   setsockopt(descriptor, IPPROTO_TCP, TCP_CONNECTIONTIMEOUT, &seconds, socklen_t(MemoryLayout<Int32>.size))

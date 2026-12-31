@@ -50,19 +50,19 @@ struct ConnectionServerTests {
     let hostTokens = InMemoryHostTokenStore()
     try await withDaemon(hostTokens: hostTokens) { port in
       #expect(await upgradeStatus(path: "/host", port: port, authorization: "Bearer host-token") == 401)
-      hostTokens.add(testHostToken)
+      hostTokens.add(testHostToken, for: idleHostSession())
       #expect(await upgradeStatus(path: "/host", port: port, authorization: "Bearer host-token") == 101)
     }
   }
 
   @Test
-  func hostConnectionStaysOpenAfterMessage() async throws {
+  func closesHostConnectionAfterUnparseableFirstMessage() async throws {
     try await withDaemon(hostTokens: storeWithTestToken()) { port in
       let host = URLSession.shared.webSocketTask(with: request(path: "/host", port: port, authorization: "Bearer host-token"))
       host.resume()
-      defer { host.cancel(with: .normalClosure, reason: nil) }
-      try await host.send(.string("not handled yet"))
-      try await host.sendPing()
+      try await host.send(.string("not a registration"))
+      await #expect(throws: (any Error).self) { try await host.receive() }
+      #expect(host.closeCode == .invalidFramePayloadData)
     }
   }
 
@@ -122,6 +122,8 @@ struct ConnectionServerTests {
       let failures: [(request: String, id: String?, code: ErrorCode)] = [
         (#"{"type":"query","id":"q1","query":{"type":"later"}}"#, "q1", .unsupported),
         (#"{"type":"later","id":"q2"}"#, "q2", .unsupported),
+        (#"{"type":"command","id":"c1","command":{"type":"later"}}"#, "c1", .unsupported),
+        (#"{"type":"command","id":"c2","command":{"type":"sendPrompt"}}"#, "c2", .invalid),
         (#"{"type":"query","id":"q3"}"#, "q3", .invalid),
         ("not json", nil, .invalid),
       ]
@@ -193,7 +195,7 @@ struct ConnectionServerTests {
 
   private func storeWithTestToken() -> InMemoryHostTokenStore {
     let store = InMemoryHostTokenStore()
-    store.add(testHostToken)
+    store.add(testHostToken, for: idleHostSession())
     return store
   }
 
