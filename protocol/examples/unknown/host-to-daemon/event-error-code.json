@@ -1,0 +1,10 @@
+{
+  "type": "event",
+  "seq": 9,
+  "commandId": "c9",
+  "event": {
+    "type": "error",
+    "code": "rateLimited",
+    "message": "Try again later"
+  }
+}

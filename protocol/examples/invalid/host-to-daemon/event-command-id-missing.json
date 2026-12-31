@@ -1,0 +1,7 @@
+{
+  "type": "event",
+  "seq": 1,
+  "event": {
+    "type": "sessionStarted"
+  }
+}

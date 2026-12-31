@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Titan host protocol",
+  "description": "Messages between the Swift daemon and the TypeScript Harness Host. See README.md for the rules that this file can't express.",
+  "x-constants": {
+    "protocolVersion": {
+      "description": "The protocol version this schema describes, sent in `register`.",
+      "const": 1
+    },
+    "unsupportedVersionCloseCode": {
+      "description": "The WebSocket close code the daemon uses to refuse an unsupported protocol version.",
+      "const": 4001
+    }
+  },
+  "$defs": {
+    "DaemonMessage": {
+      "description": "A message from the daemon to the host.",
+      "oneOf": [
+        {
+          "description": "Asks the host to do something. The host answers with events that carry the same id.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "command" },
+            "id": { "type": "string", "description": "Created by the daemon." },
+            "command": { "$ref": "#/$defs/HostCommand" }
+          },
+          "required": ["type", "id", "command"]
+        }
+      ]
+    },
+    "HostMessage": {
+      "description": "A message from the host to the daemon.",
+      "oneOf": [
+        {
+          "description": "The first frame on every connection.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "register" },
+            "protocolVersion": { "type": "integer" },
+            "sessionId": { "type": "string" }
+          },
+          "required": ["type", "protocolVersion", "sessionId"]
+        },
+        {
+          "description": "Something that happened while the host carried out a command.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "event" },
+            "seq": { "type": "integer", "description": "Starts at 1 and counts per session, not per connection." },
+            "commandId": { "type": "string", "description": "The id of the command this event answers." },
+            "event": { "$ref": "#/$defs/HostEvent" }
+          },
+          "required": ["type", "seq", "commandId", "event"]
+        }
+      ]
+    },
+    "HostCommand": {
+      "description": "What a `command` message asks the host to do.",
+      "oneOf": [
+        {
+          "description": "Ends with `sessionStarted` or `error`.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "startSession" }
+          },
+          "required": ["type"]
+        },
+        {
+          "description": "Ends with `turnEnd` or `error`.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "sendPrompt" },
+            "text": { "type": "string" }
+          },
+          "required": ["type", "text"]
+        }
+      ]
+    },
+    "HostEvent": {
+      "description": "What an `event` message reports.",
+      "oneOf": [
+        {
+          "description": "The final event of a successful `startSession`.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "sessionStarted" }
+          },
+          "required": ["type"]
+        },
+        {
+          "description": "The next piece of the reply's text.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "textDelta" },
+            "text": { "type": "string" }
+          },
+          "required": ["type", "text"]
+        },
+        {
+          "description": "The final event of a successful `sendPrompt`.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "turnEnd" },
+            "reason": { "$ref": "#/$defs/TurnEndReason" }
+          },
+          "required": ["type", "reason"]
+        },
+        {
+          "description": "The final event of a command that failed.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "error" },
+            "code": { "$ref": "#/$defs/ErrorCode" },
+            "message": { "type": "string" }
+          },
+          "required": ["type", "code", "message"]
+        }
+      ]
+    },
+    "TurnEndReason": {
+      "description": "Why a turn ended.",
+      "anyOf": [
+        { "const": "completed" },
+        { "type": "string" }
+      ]
+    },
+    "ErrorCode": {
+      "description": "Why a command failed.",
+      "anyOf": [
+        { "const": "unsupportedCommand", "description": "The host doesn't know this command." },
+        { "const": "invalidCommand", "description": "The command isn't allowed now, such as a prompt before the session starts." },
+        { "const": "driverFailed", "description": "The driver failed while carrying out the command." },
+        { "type": "string" }
+      ]
+    }
+  }
+}

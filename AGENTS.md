@@ -7,12 +7,17 @@ Use the Makefile in the root folder.
 ```bash
 make build        # Build the entire project
 make test         # Run all tests
-make lint         # Check formatting and comments
+make test-scripts # Test the host protocol generator
+make test-host    # Type check and test the host project
+make lint         # Check formatting, comments and the host protocol
 make format       # Fix formatting
+make protocol     # Regenerate the host protocol types from the schema
 make screenshot   # Launch the app and save a PNG of its window
 ```
 
 Run `make format` before committing, and `make lint` to check.
+
+`make test`, `make test-host`, `make lint` and `make format` need Bun: `brew install bun`.
 
 To run a single test, use `swift test` with a filter from within the package folders:
 
@@ -29,6 +34,8 @@ logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 `titan/`    - root level wrapper
 `core/`     - domain library, no UI
 `features/` - main app scene and feature modules
+`host/`     - TypeScript project for the Harness Host, run with Bun
+`protocol/` - JSON Schema and example messages for the host protocol
 
 ## Key Patterns
 
@@ -37,6 +44,8 @@ logic lives in the packages (Swift 6 language mode, targeting macOS 15+).
 **Dependency injection via [swift-dependencies](https://github.com/pointfreeco/swift-dependencies)**: Calendar, current date (`date.now`), and UUID generation are injected via `@Dependency`. Override these in tests using `withDependencies { ... }`.
 
 **Testing framework**: Uses Swift Testing (`@Test`, `@Suite` macros), not XCTest
+
+**Host protocol**: The daemon and the TypeScript Harness Host exchange the messages defined in `protocol/host-protocol.schema.json`. Read `protocol/README.md` for the message rules before changing it.
 
 ## Screenshots
 

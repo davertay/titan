@@ -1,0 +1,9 @@
+{
+  "type": "event",
+  "seq": 8,
+  "commandId": "c9",
+  "event": {
+    "type": "turnEnd",
+    "reason": "cancelled"
+  }
+}

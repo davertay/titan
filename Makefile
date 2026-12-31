@@ -1,12 +1,15 @@
-.PHONY: help build test test-core test-features lint format screenshot
+.PHONY: help build test test-core test-features test-scripts test-host lint format protocol screenshot
 
 help:
 	@echo "make build - build the entire project"
 	@echo "make test - run all tests"
 	@echo "make test-core - test the core package"
 	@echo "make test-features - test the features package"
-	@echo "make lint - check formatting and comments"
+	@echo "make test-scripts - test the host protocol generator"
+	@echo "make test-host - type check and test the host project"
+	@echo "make lint - check formatting, comments and the host protocol"
 	@echo "make format - fix formatting in place"
+	@echo "make protocol - regenerate the host protocol types from the schema"
 	@echo "make screenshot [SCREEN=id] [OUTPUT=path] - launch the app and save a PNG of its window"
 
 build:
@@ -17,7 +20,7 @@ build:
 		-skipMacroValidation \
 		CODE_SIGNING_ALLOWED=NO
 
-test: test-core test-features
+test: test-core test-features test-scripts test-host
 
 test-core:
 	cd core && swift test
@@ -25,12 +28,24 @@ test-core:
 test-features:
 	cd features && swift test
 
+test-scripts:
+	./scripts/test-generate-host-protocol.py
+
+test-host:
+	cd host && bun install --frozen-lockfile && bun run typecheck && bun test
+
 lint:
 	./scripts/lint.sh lint
 	./scripts/lint-comments.py
+	./scripts/generate-host-protocol.py --check
+	cd host && bun install --frozen-lockfile && bun run lint
 
 format:
 	./scripts/lint.sh format
+	cd host && bun install --frozen-lockfile && bun run format
+
+protocol:
+	./scripts/generate-host-protocol.py
 
 screenshot:
 	./scripts/screenshot.sh "$(SCREEN)" "$(OUTPUT)"

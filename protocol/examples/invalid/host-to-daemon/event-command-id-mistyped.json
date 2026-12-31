@@ -1,0 +1,8 @@
+{
+  "type": "event",
+  "seq": 1,
+  "commandId": 1,
+  "event": {
+    "type": "sessionStarted"
+  }
+}

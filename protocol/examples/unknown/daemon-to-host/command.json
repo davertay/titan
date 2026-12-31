@@ -1,0 +1,22 @@
+{
+  "type": "command",
+  "id": "c9",
+  "command": {
+    "type": "steer",
+    "text": "Focus on the tests",
+    "details": {
+      "count": 3,
+      "ratio": 0.5,
+      "enabled": true,
+      "nothing": null,
+      "list": [
+        1,
+        "two",
+        {
+          "three": []
+        }
+      ],
+      "empty": {}
+    }
+  }
+}

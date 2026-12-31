@@ -1,0 +1,8 @@
+{
+  "type": "command",
+  "id": "c2",
+  "command": {
+    "type": "sendPrompt",
+    "text": "Say \"hi\" 👋\nthen stop"
+  }
+}

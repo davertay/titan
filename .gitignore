@@ -18,5 +18,8 @@ xcuserdata/
 .build/
 
 
+# Bun
+node_modules/
+
 # Screenshots
 /tmp/

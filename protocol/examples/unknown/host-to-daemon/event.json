@@ -1,0 +1,23 @@
+{
+  "type": "event",
+  "seq": 7,
+  "commandId": "c9",
+  "event": {
+    "type": "toolCall",
+    "name": "read",
+    "details": {
+      "count": 3,
+      "ratio": 0.5,
+      "enabled": true,
+      "nothing": null,
+      "list": [
+        1,
+        "two",
+        {
+          "three": []
+        }
+      ],
+      "empty": {}
+    }
+  }
+}
