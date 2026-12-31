@@ -1,0 +1,136 @@
+// Built into Bun, so not in package.json. The global WebSocket has no event giving a refused connection's HTTP status.
+import WebSocket from "ws";
+import { describeError } from "./describe-error.ts";
+import {
+  type DaemonMessage,
+  decodeDaemonMessage,
+  encodeHostMessage,
+  type HostMessage,
+  protocolVersion,
+  unsupportedVersionCloseCode,
+} from "./generated/host-protocol.ts";
+import { DecodingError, typeName } from "./json-coding.ts";
+import type { LaunchSettings } from "./launch-settings.ts";
+import { Session } from "./session.ts";
+
+const connectSeconds = 10;
+const closeMilliseconds = 1000;
+
+const closeCode = { normal: 1000, goingAway: 1001, invalidData: 1007 };
+
+export type Outcome = "closed" | "failed";
+
+/** Connects to the daemon, registers, and passes its commands to a session until either side ends the connection. */
+export class DaemonConnection {
+  readonly #ended = Promise.withResolvers<Outcome>();
+  readonly #socket: WebSocket;
+  readonly #session: Session;
+  /** Set once, when the connection starts to end. */
+  #outcome: Outcome | undefined;
+
+  /** `report` gets each problem as it happens, including the one behind a "failed" outcome. */
+  constructor(
+    { daemon, sessionId, driver, token }: LaunchSettings,
+    private readonly report: (problem: string) => void,
+  ) {
+    this.#socket = new WebSocket(daemon, { headers: { Authorization: `Bearer ${token}` } });
+    this.#session = new Session(driver, (message) => this.#send(message));
+    this.#watchConnecting(sessionId);
+    this.#socket.on("message", (data, isBinary) => this.#receive(data, isBinary));
+    this.#socket.on("close", (code, reason) => this.#handleClose(code, reason));
+  }
+
+  /** The process should exit once this resolves: a socket that never opened or won't close is left as it is. */
+  get ended(): Promise<Outcome> {
+    return this.#ended.promise;
+  }
+
+  close(): void {
+    this.#end("closed");
+  }
+
+  #watchConnecting(sessionId: string): void {
+    let opened = false;
+    const timeout = setTimeout(
+      () => this.#fail(`can't reach the daemon: no answer within ${connectSeconds} seconds`),
+      connectSeconds * 1000,
+    );
+    this.#socket.on("open", () => {
+      opened = true;
+      clearTimeout(timeout);
+      this.#send({ type: "register", protocolVersion, sessionId });
+    });
+    this.#socket.on("unexpected-response", (_, { statusCode }) =>
+      this.#fail(
+        statusCode === 401
+          ? "the daemon refused the token (HTTP status 401)"
+          : `the daemon answered with unexpected HTTP status ${statusCode}`,
+      ),
+    );
+    this.#socket.on("error", (error) =>
+      this.#fail(
+        `${opened ? "the connection to the daemon failed" : "can't reach the daemon"}: ${describeError(error)}`,
+      ),
+    );
+  }
+
+  #receive(data: WebSocket.RawData, isBinary: boolean): void {
+    if (this.#outcome) return;
+    let message: DaemonMessage;
+    try {
+      message = decode(data, isBinary);
+    } catch (error) {
+      this.#fail(`the daemon sent a malformed message: ${describeError(error)}`, closeCode.invalidData);
+      return;
+    }
+    switch (message.type) {
+      case "command":
+        this.#session.handle(message).catch((error) => this.#fail(describeError(error)));
+        break;
+      case "unknown":
+        this.report(`ignored a message of unknown type "${typeName(message.raw)}"`);
+        break;
+    }
+  }
+
+  #send(message: HostMessage): void {
+    if (!this.#outcome) this.#socket.send(JSON.stringify(encodeHostMessage(message)));
+  }
+
+  #handleClose(code: number, reason: Buffer): void {
+    if (code === closeCode.normal || code === closeCode.goingAway) return this.#end("closed");
+    const problem =
+      code === unsupportedVersionCloseCode
+        ? `the daemon refused protocol version ${protocolVersion}`
+        : `the connection to the daemon closed with code ${code}`;
+    this.#fail(reason.length > 0 ? `${problem}: ${reason}` : problem);
+  }
+
+  #fail(problem: string, socketCode?: number): void {
+    if (!this.#outcome) this.report(problem);
+    this.#end("failed", socketCode);
+  }
+
+  /** Gives an open connection a moment to close cleanly. Only the first call counts. */
+  #end(outcome: Outcome, socketCode = closeCode.goingAway): void {
+    if (this.#outcome) return;
+    this.#outcome = outcome;
+    const finish = () => this.#ended.resolve(outcome);
+    if (this.#socket.readyState !== WebSocket.OPEN) return finish();
+    this.#socket.on("close", finish);
+    setTimeout(finish, closeMilliseconds);
+    this.#socket.close(socketCode);
+  }
+}
+
+/** Throws errors that never quote the message's content. */
+function decode(data: WebSocket.RawData, isBinary: boolean): DaemonMessage {
+  if (isBinary) throw new DecodingError("", "expected a text frame, got a binary frame");
+  let json;
+  try {
+    json = JSON.parse(data.toString());
+  } catch {
+    throw new DecodingError("", "invalid JSON");
+  }
+  return decodeDaemonMessage(json);
+}
