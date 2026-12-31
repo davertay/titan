@@ -17,17 +17,12 @@ Hosts get the daemon's environment without any `TITAN_` variable, plus their own
 
 ## Log
 
-`titand` logs to stderr and, on macOS, also to the unified log. Use the full path, because `log` is a builtin in zsh:
+`titand` logs to stderr and the unified log, which cuts entries off after about 1 KB. Use the full path, because `log` is a builtin in zsh:
 
 ```bash
 /usr/bin/log show --last 10m --predicate 'subsystem == "com.handinclaw.titan.daemon"'
-/usr/bin/log stream --predicate 'subsystem == "com.handinclaw.titan.daemon"'
 ```
 
-The unified log cuts entries off after about 1 KB, but stderr has the full line. Text in it is public and saved to disk, so never log a token or prompt text.
+Log to `Logger.current` for the session ID. Detached tasks don't inherit it, so pass them a logger.
 
-`titand` also logs diagnostics from `reportIssue`, with their source location. In-process tests keep the library's default reporter instead, so an unexpected diagnostic fails them. To expect one, put `withKnownIssue` around the whole daemon: its tasks don't see a block that starts after they do.
-
-A diagnostic from a host is reported again as the daemon's own, starting with `Host diagnostic at <file>:<line>`. For a local host the log also has it as a `Host stderr:` line, because each path covers the other's failure.
-
-Inside a session's launch and its host connection, log to `Logger.current`, which carries the session ID. Detached tasks and code outside any task don't inherit it, so pass them a logger.
+To expect a diagnostic in a test, put `withKnownIssue` around the whole daemon: its tasks don't see a block that starts after they do.

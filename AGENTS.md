@@ -40,13 +40,9 @@ Tests must never use the real client token file: pass a `ClientTokenFile` in a t
 
 ## Diagnostics and logging
 
-Call `reportIssue` for a diagnostic: a programming error, or a state the reporting process can't continue from. An unexpected one fails the test that causes it.
+Call `reportIssue` for programming errors and states the process can't continue from. Log everything else, including failures outside the process, such as a host that crashes.
 
-Log everything else worth recording, including failures of something outside the process, such as a host that crashes, a refused registration or a missing host executable.
-
-Neither may contain a token or prompt text. Give `reportIssue` fixed text, and avoid the overload that takes an error, because it includes the error's full description.
-
-Add `IssueReporting` to a package only when it first uses it. `core/` must not depend on `swift-log`.
+Neither may contain a token or prompt text. Never pass an error to `reportIssue`, because it includes the error's full description.
 
 ## Key Patterns
 
