@@ -51,7 +51,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "Building..."
-if ! make build >"$WORK_DIR/build.log" 2>&1; then
+if ! make app >"$WORK_DIR/build.log" 2>&1; then
   grep -E 'error:' "$WORK_DIR/build.log" >&2 || tail -n 40 "$WORK_DIR/build.log" >&2
   fail 1 "build failed"
 fi

@@ -19,8 +19,8 @@ jobs:
           bun-version-file: host/package.json
       - name: Formatter version
         run: swift format --version
-      - name: Check
-        run: make check
+      - name: Lint and test scripts and host
+        run: make lint test-scripts test-host
 
   test-core:
     name: Core package
@@ -50,7 +50,7 @@ jobs:
       - name: Select Xcode
         run: sudo xcodes select "$(cat .xcode-version)"
       - name: Build and test
-        run: make test-features
+        run: make test-app
 
   build-app:
     name: Xcode app
@@ -62,4 +62,4 @@ jobs:
       - name: Xcode version
         run: xcodebuild -version
       - name: Build
-        run: make build
+        run: make app
