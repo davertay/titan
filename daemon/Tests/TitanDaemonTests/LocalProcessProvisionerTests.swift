@@ -127,14 +127,14 @@ struct LocalProcessProvisionerTests {
     let starting = Task { try await launcher.start() }
     try await log.waitFor("ready")
     let (credentials, host) = try await provisioner.nextLaunch()
-    #expect(tokens.session(for: credentials.token.rawValue) != nil)
+    #expect(tokens.session(for: credentials.token) != nil)
 
     await clock.advance(by: .milliseconds(14_900))
     #expect(!log.text.contains("Session ended"))
     await clock.advance(by: .milliseconds(100))
     let reason = "The host didn't connect within 15 seconds."
     await #expect(throws: AgentSessionError.startFailed(reason: reason)) { try await starting.value }
-    #expect(tokens.session(for: credentials.token.rawValue) == nil)
+    #expect(tokens.session(for: credentials.token) == nil)
     let line = try #require(log.text.split(separator: "\n").first { $0.contains("Session ended") })
     #expect(line.contains(reason))
     #expect(line.contains(credentials.sessionID))

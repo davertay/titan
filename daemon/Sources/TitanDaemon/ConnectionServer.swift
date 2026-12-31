@@ -129,11 +129,11 @@ struct ConnectionServer: Service {
 
   private func access(for request: HTTPRequest) -> Access {
     guard let peer = Self.peer(for: request) else { return .refused(.notFound) }
-    guard let token = Self.bearerToken(in: request) else { return .refused(.unauthorized) }
+    guard let bearerToken = Self.bearerToken(in: request) else { return .refused(.unauthorized) }
     switch peer {
-    case .client: return clientAuthorizer.isAuthorized(token) ? .client : .refused(.unauthorized)
+    case .client: return clientAuthorizer.isAuthorized(bearerToken) ? .client : .refused(.unauthorized)
     case .host:
-      guard let session = hostTokens.session(for: token), let token = HostToken(rawValue: token) else { return .refused(.unauthorized) }
+      guard let token = HostToken(rawValue: bearerToken), let session = hostTokens.session(for: token) else { return .refused(.unauthorized) }
       return .host(session, token)
     }
   }

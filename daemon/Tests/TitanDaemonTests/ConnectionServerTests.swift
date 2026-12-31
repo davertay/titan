@@ -38,7 +38,7 @@ struct ConnectionServerTests {
     }
   }
 
-  @Test(arguments: [nil, "Bearer wrong-token", "Bearer ", "host-token", "Basic host-token", "Bearer correct-token"])
+  @Test(arguments: [nil, "Bearer wrong-token", "Bearer invalid token", "Bearer ", "host-token", "Basic host-token", "Bearer correct-token"])
   func refusesHostUpgradeWithoutValidToken(authorization: String?) async throws {
     try await withDaemon(hostTokens: storeWithTestToken()) { port in
       #expect(await upgradeStatus(path: "/host", port: port, authorization: authorization) == 401)
