@@ -42,6 +42,29 @@ func silentWebSocket(path: String, port: Int, token: String) throws -> Int32 {
   return descriptor
 }
 
+/// Picks a port below the range the system assigns from, so that a test running in parallel can't be given it.
+func freePort() throws -> Int {
+  for _ in 0..<100 {
+    let port = Int.random(in: 20_000..<49_152)
+    let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+    defer { close(descriptor) }
+    var address = loopbackAddress(port: port)
+    let result = withUnsafePointer(to: &address) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+    }
+    if result == 0 { return port }
+  }
+  throw POSIXError(.EADDRINUSE)
+}
+
+private func loopbackAddress(port: Int) -> sockaddr_in {
+  var address = sockaddr_in()
+  address.sin_family = sa_family_t(AF_INET)
+  address.sin_port = in_port_t(port).bigEndian
+  address.sin_addr.s_addr = inet_addr("127.0.0.1")
+  return address
+}
+
 /// Opens a TCP connection, or returns `nil` if it is refused or takes over a second. The caller closes it.
 func tcpConnection(to address: String, port: Int) -> Int32? {
   var socketAddress = sockaddr_in()
