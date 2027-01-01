@@ -18,7 +18,7 @@ func withDaemon<Result: Sendable>(
   _ body: (Int) async throws -> Result
 ) async throws -> Result {
   try await withRunningDaemon(logger: logger) { settings, database, onRunning in
-    Daemon(settings: settings, database: database, hostTokens: hostTokens, launcher: launcher, logger: logger, onRunning: onRunning)
+    try Daemon(settings: settings, database: database, hostTokens: hostTokens, launcher: launcher, logger: logger, onRunning: onRunning)
   } body: { port in
     try await body(port)
   }
@@ -31,7 +31,7 @@ func withDaemon<Result: Sendable>(
   _ body: (Int) async throws -> Result
 ) async throws -> Result {
   try await withRunningDaemon(logger: logger) { settings, database, onRunning in
-    Daemon(settings: settings, database: database, environment: environment, logger: logger, onRunning: onRunning)
+    try Daemon(settings: settings, database: database, environment: environment, logger: logger, onRunning: onRunning)
   } body: { port in
     try await body(port)
   }
@@ -40,14 +40,14 @@ func withDaemon<Result: Sendable>(
 /// `makeDaemon` must use the settings, throwaway database and callback it is given.
 private func withRunningDaemon<Result: Sendable>(
   logger: Logger,
-  makeDaemon: (ConnectionSettings, DaemonDatabase, @escaping @Sendable (Int) async -> Void) -> Daemon,
+  makeDaemon: (ConnectionSettings, DaemonDatabase, @escaping @Sendable (Int) async -> Void) throws -> Daemon,
   body: (Int) async throws -> Result
 ) async throws -> Result {
   let (ports, continuation) = AsyncStream<Int>.makeStream()
   let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: folder) }
   let database = try DaemonDatabase(file: DatabaseFile(url: folder.appending(path: "daemon.sqlite")))
-  let daemon = makeDaemon(ConnectionSettings(port: 0, token: testToken), database) { continuation.yield($0) }
+  let daemon = try makeDaemon(ConnectionSettings(port: 0, token: testToken), database) { continuation.yield($0) }
   let group = ServiceGroup(services: [daemon], logger: logger)
   let running = Task {
     defer { continuation.finish() }

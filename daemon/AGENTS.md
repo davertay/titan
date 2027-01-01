@@ -17,6 +17,8 @@ swift run titanctl prompt "hi"     # Add --session <id> to continue a session
 
 The database code is in `DaemonStore`, which must not import Hummingbird. In tests, pass a `DaemonDatabase` in a temporary folder, or set `TITAN_DATABASE` or `CFFIXED_USER_HOME` for a child process.
 
+A feature changes state by appending events with `EventLog`. Each is a `DaemonEvent`, a protocol in `core/`'s `DaemonEvents`, and is listed in `Daemon.eventTypes`. The tables are the durable state. Never read old events to work out the current state, because they get deleted.
+
 Hosts get the daemon's environment without any `TITAN_` variable, plus their own `TITAN_HOST_TOKEN`.
 
 ## Log

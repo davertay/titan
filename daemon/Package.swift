@@ -34,13 +34,19 @@ let package = Package(
     .target(
       name: "DaemonStore",
       dependencies: [
-        .product(name: "SQLiteData", package: "sqlite-data")
+        .product(name: "DaemonEvents", package: "core"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "IssueReporting", package: "xctest-dynamic-overlay"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),
     .testTarget(
       name: "DaemonStoreTests",
       dependencies: [
         "DaemonStore",
+        .product(name: "CustomDump", package: "swift-custom-dump"),
+        .product(name: "DaemonEvents", package: "core"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),
@@ -51,6 +57,7 @@ let package = Package(
         "DaemonStore",
         "HostProtocol",
         .product(name: "ClientProtocol", package: "core"),
+        .product(name: "DaemonEvents", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Hummingbird", package: "hummingbird"),
         .product(name: "HummingbirdCore", package: "hummingbird"),
@@ -91,7 +98,9 @@ let package = Package(
         "titanctl",
         "titand",
         .product(name: "CustomDump", package: "swift-custom-dump"),
+        .product(name: "DaemonEvents", package: "core"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),
   ],

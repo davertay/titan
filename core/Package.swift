@@ -9,6 +9,7 @@ let package = Package(
     .library(name: "ClientProtocol", targets: ["ClientProtocol"]),
     .library(name: "Core", targets: ["Core"]),
     .library(name: "DaemonClient", targets: ["DaemonClient"]),
+    .library(name: "DaemonEvents", targets: ["DaemonEvents"]),
     .library(name: "WorkflowDatabase", targets: ["WorkflowDatabase"]),
   ],
   dependencies: [
@@ -53,6 +54,13 @@ let package = Package(
       dependencies: [
         "DaemonClient",
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+      ]
+    ),
+
+    .target(
+      name: "DaemonEvents",
+      dependencies: [
+        .product(name: "SQLiteData", package: "sqlite-data")
       ]
     ),
 

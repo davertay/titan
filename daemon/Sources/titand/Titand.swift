@@ -31,7 +31,7 @@ struct Titand: AsyncParsableCommand {
     let database = try DaemonDatabase(file: DatabaseFile(environment: environment))
     let logger = Logger(label: "titand")
     let group = ServiceGroup(
-      services: [Daemon(settings: settings, database: database, environment: environment, logger: logger)],
+      services: [try Daemon(settings: settings, database: database, environment: environment, logger: logger)],
       gracefulShutdownSignals: [.sigint, .sigterm],
       logger: logger
     )

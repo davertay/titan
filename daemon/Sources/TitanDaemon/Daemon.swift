@@ -1,4 +1,5 @@
 import ClientProtocol
+import DaemonEvents
 import DaemonStore
 import Foundation
 import Logging
@@ -9,11 +10,15 @@ public struct Daemon: Service {
   public static let version = "0.1.0"
   public static let hostExecutableVariable = HostExecutable.variable
 
+  /// Every type of event that the daemon's features append.
+  private static let eventTypes: [any DaemonEvent.Type] = []
+
   private let database: DaemonDatabase
+  private let eventLog: EventLog
   private let services: [any Service]
   private let logger: Logger
 
-  /// Logs a warning if there is no host to launch, and then refuses to start sessions.
+  /// Logs a warning if there is no host to launch, and then refuses to start sessions. Throws if two event types have the same name.
   ///
   /// - Parameters:
   ///   - database: Closed when the daemon stops.
@@ -25,7 +30,7 @@ public struct Daemon: Service {
     environment: [String: String],
     logger: Logger,
     onRunning: @escaping @Sendable (Int) async -> Void = { _ in }
-  ) {
+  ) throws {
     let hostTokens = InMemoryHostTokenStore()
     let port = ListeningPort()
     let launcher: any AgentSessionLaunching
@@ -40,7 +45,7 @@ public struct Daemon: Service {
       logger.warning("Can't start sessions", metadata: ["reason": "\(error.localizedDescription)"])
       launcher = UnavailableSessionLauncher(error: error)
     }
-    self.init(settings: settings, database: database, hostTokens: hostTokens, launcher: launcher, logger: logger) {
+    try self.init(settings: settings, database: database, hostTokens: hostTokens, launcher: launcher, logger: logger) {
       port.set($0)
       await onRunning($0)
     }
@@ -49,11 +54,13 @@ public struct Daemon: Service {
   init(
     settings: ConnectionSettings,
     database: DaemonDatabase,
+    eventTypes: [any DaemonEvent.Type] = Self.eventTypes,
     hostTokens: any HostTokenStoring,
     launcher: any AgentSessionLaunching,
     logger: Logger,
     onRunning: @escaping @Sendable (Int) async -> Void
-  ) {
+  ) throws {
+    eventLog = try EventLog(database: database, types: eventTypes)
     let connections = ConnectionCounter()
     let sessions = RunningSessions(launcher: launcher)
     self.database = database
