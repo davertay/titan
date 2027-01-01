@@ -10,6 +10,7 @@ let package = Package(
     .library(name: "Core", targets: ["Core"]),
     .library(name: "DaemonClient", targets: ["DaemonClient"]),
     .library(name: "DaemonEvents", targets: ["DaemonEvents"]),
+    .library(name: "DaemonSync", targets: ["DaemonSync"]),
     .library(name: "JSONCoding", targets: ["JSONCoding"]),
     .library(name: "WorkflowDatabase", targets: ["WorkflowDatabase"]),
   ],
@@ -71,6 +72,28 @@ let package = Package(
       name: "DaemonEvents",
       dependencies: [
         "ClientProtocol",
+        .product(name: "SQLiteData", package: "sqlite-data"),
+      ]
+    ),
+
+    .target(
+      name: "DaemonSync",
+      dependencies: [
+        "ClientProtocol",
+        "DaemonClient",
+        "DaemonEvents",
+        "WorkflowDatabase",
+        .product(name: "SQLiteData", package: "sqlite-data"),
+      ]
+    ),
+    .testTarget(
+      name: "DaemonSyncTests",
+      dependencies: [
+        "ClientProtocol",
+        "DaemonEvents",
+        "DaemonSync",
+        "WorkflowDatabase",
+        .product(name: "CustomDump", package: "swift-custom-dump"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),
