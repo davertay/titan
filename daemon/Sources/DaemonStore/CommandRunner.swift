@@ -6,7 +6,10 @@ import IssueReporting
 import JSONCoding
 import SQLiteData
 
-/// Runs each command ID once, and answers a retry with the saved outcome.
+/// Runs each command ID once. A result or a `CommandRefusal` is saved, and a retry gets it back, even if the retry's content differs.
+///
+/// Any other error undoes the command's changes and saves nothing, so a retry runs again. Reusing an ID saved for a command with a
+/// different name throws `CommandRunnerError.reusedID`, and leaves the saved outcome as it is.
 public struct CommandRunner: Sendable {
   private let eventLog: EventLog
   private let handlers: [String: any CommandHandler]
@@ -23,9 +26,9 @@ public struct CommandRunner: Sendable {
     self.handlers = handlersByName
   }
 
-  /// Like the other `run`, for a command as a client sent it. Returns the result as JSON.
+  /// Decodes and runs a command as a client sent it, and returns its result as JSON.
   ///
-  /// Throws a `CommandRunnerError`, and saves nothing, if the command is unknown or unreadable, or if its ID belongs to a different command.
+  /// Throws a `CommandRefusal` if the command is refused, or a `CommandRunnerError` if it is unknown or unreadable.
   public func run(_ command: ClientCommand.FeatureCommand, id: String) async throws -> JSONValue {
     guard let handler = handlers[command.name] else { throw CommandRunnerError.unknownCommand(command.name) }
     return try await run(command, as: handler.commandType, id: id)
@@ -36,11 +39,9 @@ public struct CommandRunner: Sendable {
     return try JSONValue(encoding: await run(decoded, id: id))
   }
 
-  /// Throws a `CommandRefusal` if the command is refused, now or when it first ran. Throws `CommandRunnerError.reusedID` if the ID belongs to a
-  /// different command. After any other error, a retry runs again.
+  /// Throws a `CommandRefusal` if the command is refused.
   ///
-  /// - Parameter id: Created by the client. Reusing one for a command with the same name returns the first outcome, even if the content
-  ///   differs. Reusing one for a command with a different name throws, and leaves the saved outcome as it is.
+  /// - Parameter id: Created by the client.
   public func run<Command: DaemonCommand>(_ command: Command, id: String) async throws -> Command.Result {
     guard let handler = handlers[Command.name] as? any CommandHandler<Command> else {
       let error = CommandRunnerError.unlistedType(String(reflecting: Command.self))

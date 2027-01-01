@@ -1,4 +1,4 @@
-/// A request to change the daemon's state. The daemon runs each command ID once, so a client can safely send it again.
+/// A request to change the daemon's state.
 public protocol DaemonCommand: Codable, Sendable {
   /// Says that the command was accepted, not that the work it started has finished.
   associatedtype Result: Codable & Sendable

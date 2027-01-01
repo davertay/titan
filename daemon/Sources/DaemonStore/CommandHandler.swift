@@ -4,7 +4,7 @@ import DaemonEvents
 public protocol CommandHandler<Command>: Sendable {
   associatedtype Command: DaemonCommand
 
-  /// Throw a `CommandRefusal` to undo everything done here and save the refusal. After any other error, a retry runs again.
+  /// Throw a `CommandRefusal` to refuse the command and undo everything done here.
   ///
   /// Every other write waits for this, so never wait for a host, a process or the network.
   func handle(_ command: Command, in transaction: EventTransaction) throws -> Command.Result

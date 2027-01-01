@@ -2,7 +2,6 @@ import DaemonEvents
 import Foundation
 import SQLiteData
 
-/// The saved outcome of a command, kept to answer a retry.
 @Table("commandResults")
 struct CommandRecord: Hashable, Sendable {
   @Column(primaryKey: true)
