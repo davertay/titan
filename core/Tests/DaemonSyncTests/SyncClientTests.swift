@@ -222,9 +222,7 @@ final class SyncClientTests {
   }
 
   private func makeClient(connect: @escaping SyncClient.Connect) throws -> SyncClient {
-    let copy = try SyncedCopy(file: folder.appending(path: "copy.sqlite"), eventTypes: [NoteAdded.self]) {
-      $0.registerMigration("Create 'notes' table") { try $0.execute(sql: "CREATE TABLE notes (id INTEGER PRIMARY KEY) STRICT") }
-    }
+    let copy = try SyncedCopy(file: folder.appending(path: "copy.sqlite"), eventTypes: [NoteAdded.self]) { $0.registerNotes() }
     return withDependencies {
       $0.continuousClock = clock
       $0.date = DateGenerator { [now] in now.value }
@@ -252,22 +250,5 @@ final class SyncClientTests {
   private func waitForUnappliedEvent(in client: SyncClient) async throws {
     for await state in client.states where state.unappliedEvent != nil { return }
     Issue.record("The client stopped as \(client.state)")
-  }
-
-  private func notes(in client: SyncClient) async throws -> [Int] {
-    try await client.database.read { try Int.fetchAll($0, sql: "SELECT id FROM notes ORDER BY id") }
-  }
-}
-
-private func added(_ id: Int) -> LoggedEvent {
-  LoggedEvent(sequence: id, name: NoteAdded.name, payload: #"{"id":\#(id)}"#)
-}
-
-private struct NoteAdded: DaemonEvent {
-  static let name = "note.added"
-  var id: Int
-
-  func apply(to db: Database) throws {
-    try db.execute(sql: "INSERT INTO notes (id) VALUES (?)", arguments: [id])
   }
 }

@@ -4,6 +4,7 @@ import DaemonEvents
 import Dependencies
 import DependenciesTestSupport
 import Foundation
+import SQLiteData
 import Testing
 
 @testable import DaemonSync
@@ -27,10 +28,10 @@ final class SyncClientCommandTests {
     let client = try await makeConnectedClient()
     let sending = Task { try await client.send(AddNote(text: "hi")) }
     try await daemon.waitForCommands(1)
-    daemon.answerCommands(accept)
+    daemon.answerCommands(accept())
     daemon.dropConnections()
     try await waitUntilConnected(client)
-    #expect(try await sending.value == CommandAccepted(result: "done", lastEvent: 7))
+    #expect(try await sending.value == CommandAccepted(result: "done", lastEvent: nil))
     #expect(daemon.commands.count == 2)
     #expect(daemon.commands[0] == daemon.commands[1])
     #expect(try await client.send(AddNote(text: "hi")).result == "done")
@@ -40,7 +41,7 @@ final class SyncClientCommandTests {
   @Test
   func commandSentWhileDisconnectedRunsOnceConnected() async throws {
     daemon.setFailure(.unreachable(port: 1))
-    daemon.answerCommands(accept)
+    daemon.answerCommands(accept())
     let client = try makeClient()
     let sending = Task { try await client.send(AddNote(text: "hi")) }
     await clock.advance(by: .seconds(1))
@@ -162,13 +163,110 @@ final class SyncClientCommandTests {
 
   @Test
   func commandsWorkAfterSyncingHasStopped() async throws {
-    daemon.setLog([LoggedEvent(sequence: 1, name: "note.later", payload: "{}")])
-    daemon.answerCommands(accept)
+    daemon.setLog([unknownEvent])
+    daemon.answerCommands(accept(lastEvent: 1))
     let client = try await makeConnectedClient()
     for await state in client.states where state.unappliedEvent != nil { break }
     #expect(try await client.send(AddNote(text: "hi")).result == "done")
     try await reconnect(client)
     #expect(try await client.send(AddNote(text: "hi")).result == "done")
+  }
+
+  @Test
+  func commandReturnsOnceCopyHasAllItsEvents() async throws {
+    daemon.answerCommands(accept(lastEvent: 2))
+    let client = try await makeConnectedClient()
+    let isFinished = LockIsolated(false)
+    let sending = Task {
+      let accepted = try await client.send(AddNote(text: "hi"))
+      isFinished.setValue(true)
+      return (accepted, try await notes(in: client))
+    }
+    try await daemon.waitForCommands(1)
+    try await waitUntilEarlierAnswersArrive(at: client)
+    try daemon.append(added(1))
+    while try await notes(in: client) != [1] { try await Task.sleep(for: .milliseconds(1)) }
+    #expect(!isFinished.value)
+    try daemon.append(added(2))
+    let (accepted, notes) = try await sending.value
+    #expect(accepted == CommandAccepted(result: "done", lastEvent: 2))
+    #expect(notes == [1, 2])
+  }
+
+  @Test
+  func commandWhoseEventsAreAlreadyCopiedReturnsWithoutWaiting() async throws {
+    daemon.setLog([added(1), added(2)])
+    daemon.answerCommands(accept(lastEvent: 2))
+    let client = try await makeConnectedClient()
+    while try await notes(in: client) != [1, 2] { try await Task.sleep(for: .milliseconds(1)) }
+    #expect(try await client.send(AddNote(text: "hi")).lastEvent == 2)
+    await client.stop()
+
+    let reopened = try await makeConnectedClient()
+    #expect(try await reopened.send(AddNote(text: "hi")).lastEvent == 2)
+    #expect(daemon.subscriptions.last == LogPosition(logID: "log", sequence: 2))
+  }
+
+  @Test
+  func retriedCommandWaitsForItsEventsAcrossDroppedConnection() async throws {
+    let client = try await makeConnectedClient()
+    let sending = Task {
+      _ = try await client.send(AddNote(text: "hi"))
+      return try await notes(in: client)
+    }
+    try await daemon.waitForCommands(1)
+    try await reconnect(client)
+    try await daemon.waitForCommands(2)
+    try daemon.send(accept(lastEvent: 2)(daemon.commands[1]))
+    try await waitUntilEarlierAnswersArrive(at: client)
+    daemon.setLog([added(1), added(2)])
+    try await reconnect(client)
+    #expect(try await sending.value == [1, 2])
+    #expect(daemon.commands.count == 3)
+  }
+
+  @Test
+  func commandReturnsWhenSyncingStopsDuringWait() async throws {
+    let client = try await makeConnectedClient()
+    let sending = try await sendAndStartWaiting(client)
+    try daemon.append(unknownEvent)
+    #expect(try await sending.value.result == "done")
+    #expect(client.state.unappliedEvent != nil)
+  }
+
+  @Test
+  func commandReturnsWhenClientStopsDuringWait() async throws {
+    let client = try await makeConnectedClient()
+    let sending = try await sendAndStartWaiting(client)
+    await client.stop()
+    #expect(try await sending.value.result == "done")
+  }
+
+  @Test
+  func waitForEventsCountsTowardsTimeLimit() async throws {
+    let client = try await makeConnectedClient()
+    let isFinished = LockIsolated(false)
+    let sending = Task {
+      defer { isFinished.setValue(true) }
+      return try await client.send(AddNote(text: "hi"))
+    }
+    try await waitForSleep()
+    try await daemon.waitForCommands(1)
+    await clock.advance(by: .seconds(10))
+    try daemon.send(accept(lastEvent: 1)(daemon.commands[0]))
+    try await waitUntilEarlierAnswersArrive(at: client)
+    await clock.advance(by: .milliseconds(9_999))
+    #expect(!isFinished.value)
+    await clock.advance(by: .milliseconds(1))
+    #expect(try await sending.value == CommandAccepted(result: "done", lastEvent: 1))
+  }
+
+  @Test
+  func cancellingEndsWaitForEvents() async throws {
+    let client = try await makeConnectedClient()
+    let sending = try await sendAndStartWaiting(client)
+    sending.cancel()
+    #expect(try await sending.value.result == "done")
   }
 
   @Test
@@ -215,8 +313,25 @@ final class SyncClientCommandTests {
     #expect(try await reply.next() == nil)
   }
 
-  private let accept: @Sendable (ClientRequest.Command) -> ClientReply = {
-    .reply(.init(id: $0.id, result: .commandAccepted(.init(result: "done", lastEvent: 7))))
+  private let unknownEvent = LoggedEvent(sequence: 1, name: "note.later", payload: "{}")
+
+  private func accept(lastEvent: Int? = nil) -> @Sendable (ClientRequest.Command) -> ClientReply {
+    { .reply(.init(id: $0.id, result: .commandAccepted(.init(result: "done", lastEvent: lastEvent)))) }
+  }
+
+  /// Sends a command whose event the copy doesn't have, and returns once its answer has arrived.
+  private func sendAndStartWaiting(_ client: SyncClient) async throws -> Task<CommandAccepted<String>, any Error> {
+    let sending = Task { try await client.send(AddNote(text: "hi")) }
+    try await daemon.waitForCommands(1)
+    try daemon.send(accept(lastEvent: 1)(daemon.commands[0]))
+    try await waitUntilEarlierAnswersArrive(at: client)
+    return sending
+  }
+
+  /// Sends one more command, because answers arrive in order.
+  private func waitUntilEarlierAnswersArrive(at client: SyncClient) async throws {
+    daemon.answerCommands(accept())
+    _ = try await client.send(AddNote(text: "last"))
   }
 
   /// Leaves the time limit as the only wait on the clock.
@@ -226,12 +341,13 @@ final class SyncClientCommandTests {
   }
 
   private func makeClient(connect: SyncClient.Connect? = nil) throws -> SyncClient {
-    try withDependencies {
+    let copy = try SyncedCopy(file: folder.appending(path: "copy.sqlite"), eventTypes: [NoteAdded.self]) { $0.registerNotes() }
+    return withDependencies {
       $0.continuousClock = clock
       $0.date.now = Date(timeIntervalSince1970: 0)
       $0.uuid = .incrementing
     } operation: {
-      try SyncClient(file: folder.appending(path: "copy.sqlite"), connect: connect ?? { [daemon] in try await daemon.makeConnection() })
+      SyncClient(copy: copy, connect: connect ?? { [daemon] in try await daemon.makeConnection() })
     }
   }
 
@@ -261,8 +377,7 @@ final class SyncClientCommandTests {
 
   /// Every command that the daemon has been sent. Sends one more first, which would arrive after any retry, and leaves it out.
   private func allCommands(from client: SyncClient) async throws -> [ClientCommand] {
-    daemon.answerCommands(accept)
-    _ = try await client.send(AddNote(text: "last"))
+    try await waitUntilEarlierAnswersArrive(at: client)
     return daemon.commands.dropLast().map(\.command)
   }
 }

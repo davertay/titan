@@ -14,6 +14,7 @@ final class FakeDaemon: Sendable {
     var sockets: [FakeSocket] = []
     var attempts = 0
     var subscriptions: [LogPosition?] = []
+    var lastSubscriptionID: String?
     var commands: [ClientRequest.Command] = []
     var commandAnswer: (@Sendable (ClientRequest.Command) -> ClientReply)?
   }
@@ -34,6 +35,15 @@ final class FakeDaemon: Sendable {
   /// Replaces the log without sending anything to clients that are already subscribed.
   func setLog(_ log: [LoggedEvent]) {
     storage.withLock { $0.log = log }
+  }
+
+  /// Adds to the log, and sends the event to the client that subscribed last.
+  func append(_ event: LoggedEvent) throws {
+    let subscriptionID = storage.withLock { storage in
+      storage.log.append(event)
+      return storage.lastSubscriptionID
+    }
+    if let subscriptionID { try send(.event(.init(id: subscriptionID, event: event))) }
   }
 
   func answerCommands(_ answer: @escaping @Sendable (ClientRequest.Command) -> ClientReply) {
@@ -86,6 +96,7 @@ final class FakeDaemon: Sendable {
     guard case .subscribe(let subscribe) = request else { return [] }
     return storage.withLock { storage in
       storage.subscriptions.append(subscribe.position)
+      storage.lastSubscriptionID = subscribe.id
       let start = subscribe.position ?? LogPosition(logID: "log", sequence: 0)
       let events = storage.log.filter { $0.sequence > start.sequence }
       return [.subscribed(.init(id: subscribe.id, start: start))] + events.map { .event(.init(id: subscribe.id, event: $0)) }

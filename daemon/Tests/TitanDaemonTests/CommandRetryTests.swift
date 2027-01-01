@@ -67,9 +67,15 @@ final class CommandRetryTests {
     try await waitUntilConnected(client)
     let first = try await sending.value
     expectNoDifference(first, CommandAccepted(result: Say.Result(runs: 1), lastEvent: 1))
+    #expect(try await lastCopiedEvent(in: client) == 1)
     #expect(handler.runs.count == 1)
     let another = try await client.send(Say(text: "another"))
     expectNoDifference(another, CommandAccepted(result: Say.Result(runs: 2), lastEvent: 2))
+    #expect(try await lastCopiedEvent(in: client) == 2)
+  }
+
+  private func lastCopiedEvent(in client: SyncClient) async throws -> Int? {
+    try await client.database.read { try SavedPosition.fetchOne($0)?.position.sequence }
   }
 
   private func withSayingDaemon<Result: Sendable>(_ body: () async throws -> Result) async throws -> Result {

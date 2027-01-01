@@ -288,11 +288,6 @@ private func position(_ sequence: Int) -> LogPosition {
   LogPosition(logID: "log", sequence: sequence)
 }
 
-/// The event with this number, which adds the note with the same ID unless it is given another.
-private func added(_ sequence: Int, note: Int? = nil) -> LoggedEvent {
-  LoggedEvent(sequence: sequence, name: NoteAdded.name, payload: #"{"id":\#(note ?? sequence)}"#)
-}
-
 private func stream(_ events: [LoggedEvent]) -> AsyncThrowingStream<LoggedEvent, any Error> {
   AsyncThrowingStream { continuation in
     for event in events { continuation.yield(event) }
@@ -308,26 +303,6 @@ extension SyncedCopy {
       to: sequence.map { LogPosition(logID: "log", sequence: $0) }
     )
   }
-}
-
-@Table
-private struct Note: Hashable, Sendable {
-  let id: Int
-}
-
-private struct NoteAdded: DaemonEvent {
-  static let name = "note.added"
-  var id: Int
-  var failsAfterChange: Bool?
-
-  func apply(to db: Database) throws {
-    try Note.insert { Note(id: id) }.execute(db)
-    if failsAfterChange == true { throw NoteFailure(text: "private words") }
-  }
-}
-
-private struct NoteFailure: Error {
-  var text: String
 }
 
 private struct WorkflowAdded: DaemonEvent {
@@ -370,12 +345,6 @@ enum TableChange: CaseIterable {
 }
 
 extension DatabaseMigrator {
-  fileprivate mutating func registerNotes(definition: String? = nil) {
-    registerMigration("Create 'notes' table") {
-      try $0.execute(sql: "CREATE TABLE notes (\(definition ?? #""id" INTEGER PRIMARY KEY"#)) STRICT")
-    }
-  }
-
   fileprivate mutating func registerExtras() {
     registerMigration("Create 'extras' table") { try $0.execute(sql: "CREATE TABLE extras (id INTEGER) STRICT") }
   }

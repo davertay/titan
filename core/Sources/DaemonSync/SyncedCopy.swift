@@ -57,12 +57,12 @@ final class SyncedCopy: Sendable {
   }
 
   /// Follows the daemon's log until it is cancelled or throws. An `UnappliedEvent` has already been reported when it is thrown.
-  ///
-  /// - Parameter onFollowing: Called once the daemon has accepted the subscription and the copy is ready for its events.
-  func sync(with client: DaemonClient, onFollowing: () -> Void = {}) async throws {
+  /// Calls `onFollowing` once the daemon has accepted the subscription and the copy is ready for its events, then `onCopied` after
+  /// each one is saved. Both get the number of the copy's last event.
+  func sync(with client: DaemonClient, onFollowing: (Int) -> Void = { _ in }, onCopied: (Int) -> Void = { _ in }) async throws {
     let position = try await position
     let subscription = try await client.subscribe(from: position)
-    try await apply(subscription, startingAt: subscription.start, to: position, onFollowing: onFollowing)
+    try await apply(subscription, startingAt: subscription.start, to: position, onFollowing: onFollowing, onCopied: onCopied)
   }
 
   /// Where the copy ends, or `nil` if it has no events yet.
@@ -75,15 +75,16 @@ final class SyncedCopy: Sendable {
     _ events: some AsyncSequence<LoggedEvent, any Error>,
     startingAt start: LogPosition,
     to position: LogPosition?,
-    onFollowing: () -> Void = {}
+    onFollowing: (Int) -> Void = { _ in },
+    onCopied: (Int) -> Void = { _ in }
   ) async throws {
     if start != position {
       guard start.sequence == 0 else { throw SyncedCopyError.missingEvents(after: 0, before: start.sequence + 1) }
       if let position { try await rebuild(from: position, startingAt: start) }
     }
-    onFollowing()
+    onFollowing(start.sequence)
     for try await event in events {
-      try await apply(event, logID: start.logID)
+      onCopied(try await apply(event, logID: start.logID))
     }
     // Cancellation ends a subscription without an error.
     throw CancellationError()
@@ -103,12 +104,13 @@ final class SyncedCopy: Sendable {
     )
   }
 
-  private func apply(_ event: LoggedEvent, logID: String) async throws {
+  /// Returns the number of the copy's last event, which is a later one if the copy already had this event.
+  private func apply(_ event: LoggedEvent, logID: String) async throws -> Int {
     do {
-      try await writer.write { [eventTypes] db in
+      return try await writer.write { [eventTypes] db in
         let position = try SavedPosition.fetchOne(db)?.position ?? LogPosition(logID: logID, sequence: 0)
         guard position.logID == logID else { throw SyncedCopyError.changedByAnotherSync }
-        guard event.sequence > position.sequence else { return }
+        guard event.sequence > position.sequence else { return position.sequence }
         guard event.sequence == position.sequence + 1 else {
           throw SyncedCopyError.missingEvents(after: position.sequence, before: event.sequence)
         }
@@ -117,6 +119,7 @@ final class SyncedCopy: Sendable {
         }
         try JSONDecoder().decode(type, from: Data(event.payload.utf8)).apply(to: db)
         try SavedPosition.save(LogPosition(logID: logID, sequence: event.sequence), in: db)
+        return event.sequence
       }
     } catch let error as SyncedCopyError {
       throw error

@@ -36,8 +36,17 @@ public final class SyncClient: Sendable {
     self.uuid = uuid
     self.copy = copy
     observedState = ObservedValue(SyncState(connection: .disconnected(since: date.now, reason: .notConnectedYet)))
-    commands = CommandSender(connection: connection, clock: clock)
-    let loop = SyncLoop(copy: copy, state: observedState, connection: connection, connect: connect, clock: clock, date: date)
+    let lastCopiedEvent = ObservedValue(0)
+    commands = CommandSender(connection: connection, lastCopiedEvent: lastCopiedEvent, clock: clock)
+    let loop = SyncLoop(
+      copy: copy,
+      state: observedState,
+      connection: connection,
+      lastCopiedEvent: lastCopiedEvent,
+      connect: connect,
+      clock: clock,
+      date: date
+    )
     syncing = Task { await loop.run() }
   }
 
@@ -58,6 +67,9 @@ public final class SyncClient: Sendable {
   ///
   /// Throws a `CommandError` if there is no answer within 20 seconds, or the client stops first. Throws
   /// `DaemonClientError.refused` if the daemon refuses the command.
+  ///
+  /// When this returns, the copy already has the command's changes. The exceptions are when syncing has stopped, the copy doesn't
+  /// catch up within the same 20 seconds, or the caller is cancelled. It still returns the result then, because the command has run.
   public func send<Command: DaemonCommand>(_ command: Command) async throws -> CommandAccepted<Command.Result> {
     try await commands.send(command, id: uuid())
   }
