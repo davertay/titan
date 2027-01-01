@@ -78,7 +78,7 @@ struct SyncLoop: Sendable {
 
   private func connected(_ client: DaemonClient) {
     connection.set(OpenConnection(client: client))
-    Self.logger.notice("Connected to the daemon")
+    Logger.daemonSync.notice("Connected to the daemon")
     setConnection(.connected)
   }
 
@@ -89,7 +89,7 @@ struct SyncLoop: Sendable {
     case .disconnected(_, reason): return
     case .disconnected(let earlier, _): since = earlier
     }
-    Self.logger.notice("Not connected to the daemon: \(reason.description, privacy: .public)")
+    Logger.daemonSync.notice("Not connected to the daemon: \(reason.description, privacy: .public)")
     setConnection(.disconnected(since: since, reason: reason))
   }
 
@@ -98,6 +98,4 @@ struct SyncLoop: Sendable {
     changed.connection = connection
     state.set(changed)
   }
-
-  private static let logger = Logger(subsystem: "com.handinclaw.titan", category: "DaemonSync")
 }

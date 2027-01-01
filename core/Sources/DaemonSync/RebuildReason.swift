@@ -19,7 +19,6 @@ enum RebuildReason: Hashable, Sendable, CustomStringConvertible {
   }
 
   func log() {
-    Logger(subsystem: "com.handinclaw.titan", category: "DaemonSync")
-      .notice("Wiped the copy of the daemon's data to rebuild it: \(description, privacy: .public)")
+    Logger.daemonSync.notice("Wiped the copy of the daemon's data to rebuild it: \(description, privacy: .public)")
   }
 }

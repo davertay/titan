@@ -1,9 +1,11 @@
 import ClientProtocol
 import DaemonClient
 import DaemonEvents
+import Dependencies
 import Foundation
 import SQLiteData
 import WorkflowDatabase
+import os
 
 /// A client's own copy of the daemon's tables, in a file that follows one daemon's log.
 ///
@@ -123,12 +125,12 @@ final class SyncedCopy: Sendable {
     } catch let error as SyncedCopyError {
       throw error
     } catch let unapplied as UnappliedEvent {
-      unapplied.report()
+      Logger.daemonSync.error("Stopped syncing: \(unapplied.localizedDescription, privacy: .public)")
       throw unapplied
     } catch {
       try Task.checkCancellation()
       let unapplied = UnappliedEvent(sequence: event.sequence, name: event.name, problem: .failed)
-      unapplied.report(error)
+      reportIssue("Stopped syncing: \(unapplied.localizedDescription) \(UnappliedEvent.summary(of: error))")
       throw unapplied
     }
   }

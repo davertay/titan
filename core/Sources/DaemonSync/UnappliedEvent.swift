@@ -1,7 +1,5 @@
-import Dependencies
 import Foundation
 import SQLiteData
-import os
 
 /// An event that the copy can't take. Leaves out its payload, and any error that could quote it.
 public struct UnappliedEvent: Error, Hashable, Sendable, LocalizedError {
@@ -24,19 +22,8 @@ public struct UnappliedEvent: Error, Hashable, Sendable, LocalizedError {
     }
   }
 
-  /// - Parameter error: What went wrong, if the type is known.
-  func report(_ error: (any Error)? = nil) {
-    switch problem {
-    case .unknownType:
-      Logger(subsystem: "com.handinclaw.titan", category: "DaemonSync")
-        .error("Stopped syncing: \(localizedDescription, privacy: .public)")
-    case .failed:
-      reportIssue("Stopped syncing: \(localizedDescription) \(error.map(Self.summary) ?? "")")
-    }
-  }
-
   /// Describes an error without the values that its own description may quote from the payload.
-  private static func summary(of error: any Error) -> String {
+  static func summary(of error: any Error) -> String {
     switch error {
     case DecodingError.typeMismatch(_, let context): "Wrong type at \(path(context))."
     case DecodingError.valueNotFound(_, let context): "No value at \(path(context))."
