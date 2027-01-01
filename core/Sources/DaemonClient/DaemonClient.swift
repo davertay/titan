@@ -98,6 +98,19 @@ public actor DaemonClient {
     throw CancellationError()
   }
 
+  /// Returns why the connection ended, once it has. Throws only if it is cancelled, which leaves the connection open.
+  public func waitUntilClosed() async throws -> DaemonClientError {
+    let (ends, continuation) = AsyncStream<Never>.makeStream()
+    // Waiting for the task directly would ignore cancellation.
+    Task { [receiving] in
+      await receiving?.value
+      continuation.finish()
+    }
+    for await _ in ends {}
+    try Task.checkCancellation()
+    return ending ?? .disconnected
+  }
+
   public func close() {
     end(with: .disconnected)
   }

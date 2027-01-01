@@ -79,7 +79,7 @@ final class SyncClientTests {
     try await clock.endWait()
     while try await notes(in: client) != [1, 2, 3] { try await Task.sleep(for: .milliseconds(1)) }
     expectNoDifference(daemon.subscriptions, [nil, LogPosition(logID: "log", sequence: 1)])
-    #expect(client.state == .connected)
+    #expect(client.state == SyncState(connection: .connected))
   }
 
   @Test
@@ -94,6 +94,61 @@ final class SyncClientTests {
     try await clock.endWait()
     #expect(try await clock.endWait() == .milliseconds(250))
     await client.stop()
+  }
+
+  @Test
+  func unknownEventStopsSyncingButNotRequests() async throws {
+    let connections = LockIsolated<[DaemonClient]>([])
+    let secret = "private words"
+    daemon.setLog([added(1), LoggedEvent(sequence: 2, name: "note.later", payload: #"{"text":"\#(secret)"}"#), added(3)])
+    let client = try makeClient { [daemon] in
+      let connection = try await daemon.makeConnection()
+      connections.withValue { $0.append(connection) }
+      return connection
+    }
+    let unapplied = UnappliedEvent(sequence: 2, name: "note.later", problem: .unknownType)
+    try await waitForUnappliedEvent(in: client)
+    expectNoDifference(client.state, SyncState(connection: .connected, unappliedEvent: unapplied))
+    #expect(!String(customDumping: client.state).contains(secret))
+    #expect(unapplied.localizedDescription.contains("event 2, note.later"))
+    _ = try await connections.value[0].status()
+    #expect(daemon.attempts == 1)
+
+    setTime(10)
+    daemon.dropConnections()
+    let lost = disconnected(since: 10, .connection(.disconnected))
+    try await wait(for: lost, in: client)
+    expectNoDifference(client.state, SyncState(connection: lost, unappliedEvent: unapplied))
+    #expect(try await clock.endWait() == .milliseconds(250))
+    try await wait(for: .connected, in: client)
+    _ = try await connections.value[1].status()
+    #expect(daemon.attempts == 2)
+    #expect(daemon.subscriptions == [nil])
+    #expect(try await notes(in: client) == [1])
+
+    await client.stop()
+    #expect(daemon.openConnections == 0)
+    expectNoDifference(client.state, SyncState(connection: disconnected(since: 10, .stopped), unappliedEvent: unapplied))
+  }
+
+  @Test
+  func eventThatFailsStopsSyncingAndIsReportedOnce() async throws {
+    daemon.setLog([added(1), LoggedEvent(sequence: 2, name: NoteAdded.name, payload: #"{"id":1}"#), added(3)])
+    try await withKnownIssue {
+      let client = try makeClient()
+      try await waitForUnappliedEvent(in: client)
+      let unapplied = UnappliedEvent(sequence: 2, name: NoteAdded.name, problem: .failed)
+      expectNoDifference(client.state, SyncState(connection: .connected, unappliedEvent: unapplied))
+      daemon.dropConnections()
+      try await clock.endWait()
+      while daemon.attempts < 2 { try await Task.sleep(for: .milliseconds(1)) }
+      try await wait(for: .connected, in: client)
+      #expect(daemon.subscriptions == [nil])
+      #expect(try await notes(in: client) == [1])
+      await client.stop()
+    } matching: {
+      $0.description.contains("event 2, note.added")
+    }
   }
 
   @Test
@@ -123,8 +178,8 @@ final class SyncClientTests {
     await client.stop()
     #expect(daemon.openConnections == 0)
     let stopped = disconnected(since: 10, .stopped)
-    let observed = await states.reduce(into: []) { $0.append($1) }
-    let observedLater = await client.states.reduce(into: []) { $0.append($1) }
+    let observed = await states.reduce(into: []) { $0.append($1.connection) }
+    let observedLater = await client.states.reduce(into: []) { $0.append($1.connection) }
     #expect(observed.last == stopped)
     #expect(observedLater == [stopped])
   }
@@ -135,7 +190,7 @@ final class SyncClientTests {
     let client = try makeClient()
     try await clock.waitForSleep()
     await client.stop()
-    #expect(client.state == disconnected(since: 0, .stopped))
+    #expect(client.state.connection == disconnected(since: 0, .stopped))
     #expect(daemon.attempts == 1)
   }
 
@@ -149,26 +204,21 @@ final class SyncClientTests {
     }
     while !connecting.value { try await Task.sleep(for: .milliseconds(1)) }
     await client.stop()
-    #expect(client.state == disconnected(since: 0, .stopped))
+    #expect(client.state.connection == disconnected(since: 0, .stopped))
   }
 
   @Test
   func releasingClientClosesConnection() async throws {
     var client: SyncClient? = try makeClient()
     let states = try #require(client).states
-    #expect(await states.contains(.connected))
+    #expect(await states.contains { $0.connection == .connected })
     client = nil
-    #expect(await states.contains(disconnected(since: 0, .stopped)))
+    #expect(await states.contains { $0.connection == disconnected(since: 0, .stopped) })
     #expect(daemon.openConnections == 0)
   }
 
   private func makeClient(tokenFile: ClientTokenFile? = nil) throws -> SyncClient {
-    try makeClient { [daemon] in
-      let settings =
-        try tokenFile.map { try ConnectionSettings.forClient(environment: [:], tokenFile: $0) }
-        ?? ConnectionSettings(token: ClientToken(rawValue: "secret-token")!)
-      return try await DaemonClient(settings: settings) { try daemon.connect($0) }
-    }
+    try makeClient { [daemon] in try await daemon.makeConnection(tokenFile: tokenFile) }
   }
 
   private func makeClient(connect: @escaping SyncClient.Connect) throws -> SyncClient {
@@ -194,12 +244,27 @@ final class SyncClientTests {
 
   /// Runs until the suite's time limit if the client never has the state.
   private func wait(for state: ConnectionState, in client: SyncClient) async throws {
-    for await current in client.states where current == state { return }
+    for await current in client.states where current.connection == state { return }
+    Issue.record("The client stopped as \(client.state)")
+  }
+
+  /// Runs until the suite's time limit if the client never stops syncing.
+  private func waitForUnappliedEvent(in client: SyncClient) async throws {
+    for await state in client.states where state.unappliedEvent != nil { return }
     Issue.record("The client stopped as \(client.state)")
   }
 
   private func notes(in client: SyncClient) async throws -> [Int] {
     try await client.database.read { try Int.fetchAll($0, sql: "SELECT id FROM notes ORDER BY id") }
+  }
+}
+
+extension FakeDaemon {
+  fileprivate func makeConnection(tokenFile: ClientTokenFile? = nil) async throws -> DaemonClient {
+    let settings =
+      try tokenFile.map { try ConnectionSettings.forClient(environment: [:], tokenFile: $0) }
+      ?? ConnectionSettings(token: ClientToken(rawValue: "secret-token")!)
+    return try await DaemonClient(settings: settings) { try self.connect($0) }
   }
 }
 

@@ -4,7 +4,7 @@ import Synchronization
 
 @testable import DaemonClient
 
-/// A daemon in memory. It answers subscriptions from its log, and refuses connections while it has a failure.
+/// A daemon in memory. It answers subscriptions from its log and status queries, and refuses connections while it has a failure.
 final class FakeDaemon: Sendable {
   private struct Storage {
     var failure: DaemonClientError?
@@ -47,6 +47,10 @@ final class FakeDaemon: Sendable {
   }
 
   private func answer(_ request: ClientRequest) -> [ClientReply] {
+    if case .query(let query) = request, query.query == .status {
+      let status = DaemonStatus(version: "1", pid: 1, uptime: 1, clients: 1, hosts: 0)
+      return [.reply(.init(id: query.id, result: .status(status)))]
+    }
     guard case .subscribe(let subscribe) = request else { return [] }
     return storage.withLock { storage in
       storage.subscriptions.append(subscribe.position)

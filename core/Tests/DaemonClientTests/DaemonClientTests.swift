@@ -63,6 +63,27 @@ struct DaemonClientTests {
   }
 
   @Test
+  func waitingUntilClosedReturnsReason() async throws {
+    let client = try await makeClient()
+    let waiting = Task { try await client.waitUntilClosed() }
+    socket.deliver("not json")
+    #expect(try await waiting.value == .unexpectedReply)
+    #expect(try await client.waitUntilClosed() == .unexpectedReply)
+  }
+
+  @Test
+  func cancellingWaitUntilClosedLeavesConnectionOpen() async throws {
+    let client = try await makeClient()
+    let waiting = Task { try await client.waitUntilClosed() }
+    waiting.cancel()
+    await #expect(throws: CancellationError.self) { try await waiting.value }
+    async let status = client.status()
+    try await socket.waitForSentCount(1)
+    try socket.deliver(.reply(.init(id: firstID, result: .status(self.status(uptime: 1)))))
+    #expect(try await status.uptime == 1)
+  }
+
+  @Test
   func cancellingQueryStopsWaiting() async throws {
     let client = try await makeClient()
     let query = Task { try await client.status() }

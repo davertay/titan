@@ -3,7 +3,8 @@ import DaemonClient
 import Foundation
 
 public enum ConnectionState: Hashable, Sendable {
-  /// The daemon has accepted the copy's subscription, so the copy is following its log.
+  /// The daemon has accepted the copy's subscription, so the copy is following its log. Once syncing has stopped at an
+  /// event, the daemon has answered a request instead.
   case connected
   /// `since` is when the last connection was lost, or when the client was created if it has had none. Failed attempts don't change it.
   case disconnected(since: Date, reason: DisconnectionReason)

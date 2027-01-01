@@ -1,14 +1,15 @@
+import DaemonClient
 import Dependencies
 import Foundation
 import os
 
-/// Connects and syncs, again and again, until its task is cancelled.
+/// Connects and syncs, again and again, until its task is cancelled. After an event that can't be applied, it only connects.
 struct SyncLoop: Sendable {
   static let shortestWait = Duration.milliseconds(250)
   static let longestWait = Duration.seconds(5)
 
   let copy: SyncedCopy
-  let state: ObservedValue<ConnectionState>
+  let state: ObservedValue<SyncState>
   let connect: SyncClient.Connect
   let clock: any Clock<Duration>
   let date: DateGenerator
@@ -18,11 +19,11 @@ struct SyncLoop: Sendable {
     var stuckAfter: Int?
     while !Task.isCancelled {
       do {
-        try await syncOnce()
+        try await useOneConnection()
       } catch {
         guard !Task.isCancelled else { break }
-        if state.value == .connected {
-          // If the daemon keeps sending an event that the copy can't take, connecting to it again doesn't count as a success.
+        if state.value.connection == .connected {
+          // If the daemon keeps leaving out the same event, connecting to it again doesn't count as a success.
           let lastEvent = error is SyncedCopyError ? (try? await copy.position)?.sequence ?? 0 : nil
           if lastEvent == nil || lastEvent != stuckAfter { wait = Self.shortestWait }
           stuckAfter = lastEvent
@@ -36,28 +37,53 @@ struct SyncLoop: Sendable {
     state.finish()
   }
 
-  private func syncOnce() async throws {
+  /// Returns only by throwing.
+  private func useOneConnection() async throws {
     let client = try await connect()
     do {
-      try await copy.sync(with: client) {
-        Self.logger.notice("Connected to the daemon")
-        state.set(.connected)
+      if state.value.unappliedEvent == nil {
+        try await syncUntilUnappliedEvent(with: client)
+      } else {
+        _ = try await client.status()
+        connected()
       }
+      throw try await client.waitUntilClosed()
     } catch {
       await client.close()
       throw error
     }
   }
 
+  private func syncUntilUnappliedEvent(with client: DaemonClient) async throws {
+    do {
+      try await copy.sync(with: client, onFollowing: connected)
+    } catch let event as UnappliedEvent {
+      var stopped = state.value
+      stopped.unappliedEvent = event
+      state.set(stopped)
+    }
+  }
+
+  private func connected() {
+    Self.logger.notice("Connected to the daemon")
+    setConnection(.connected)
+  }
+
   private func disconnected(_ reason: DisconnectionReason) {
     let since: Date
-    switch state.value {
+    switch state.value.connection {
     case .connected: since = date.now
     case .disconnected(_, reason): return
     case .disconnected(let earlier, _): since = earlier
     }
     Self.logger.notice("Not connected to the daemon: \(reason.description, privacy: .public)")
-    state.set(.disconnected(since: since, reason: reason))
+    setConnection(.disconnected(since: since, reason: reason))
+  }
+
+  private func setConnection(_ connection: ConnectionState) {
+    var changed = state.value
+    changed.connection = connection
+    state.set(changed)
   }
 
   private static let logger = Logger(subsystem: "com.handinclaw.titan", category: "DaemonSync")

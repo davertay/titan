@@ -56,7 +56,7 @@ final class SyncedCopy: Sendable {
     }
   }
 
-  /// Follows the daemon's log until it is cancelled or throws, which leaves the copy at the last event applied.
+  /// Follows the daemon's log until it is cancelled or throws. An `UnappliedEvent` has already been reported when it is thrown.
   ///
   /// - Parameter onFollowing: Called once the daemon has accepted the subscription and the copy is ready for its events.
   func sync(with client: DaemonClient, onFollowing: () -> Void = {}) async throws {
@@ -113,16 +113,21 @@ final class SyncedCopy: Sendable {
           throw SyncedCopyError.missingEvents(after: position.sequence, before: event.sequence)
         }
         guard let type = eventTypes[event.name] else {
-          throw SyncedCopyError.unknownEvent(sequence: event.sequence, name: event.name)
+          throw UnappliedEvent(sequence: event.sequence, name: event.name, problem: .unknownType)
         }
         try JSONDecoder().decode(type, from: Data(event.payload.utf8)).apply(to: db)
         try SavedPosition.save(LogPosition(logID: logID, sequence: event.sequence), in: db)
       }
     } catch let error as SyncedCopyError {
       throw error
+    } catch let unapplied as UnappliedEvent {
+      unapplied.report()
+      throw unapplied
     } catch {
       try Task.checkCancellation()
-      throw SyncedCopyError.notApplied(sequence: event.sequence, name: event.name, reason: "\(error)")
+      let unapplied = UnappliedEvent(sequence: event.sequence, name: event.name, problem: .failed)
+      unapplied.report(error)
+      throw unapplied
     }
   }
 }

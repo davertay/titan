@@ -172,7 +172,7 @@ final class SyncedCopyTests {
     let clock = TestClock()
     let copy = try openCopy()
     let client = makeClient(copy, clock: clock) { ConnectionSettings(port: port.value, token: testToken) }
-    try await waitForState(of: client) { $0.reason == .connection(.unreachable(port: port.value)) }
+    try await waitForState(of: client) { $0.connection.reason == .connection(.unreachable(port: port.value)) }
 
     try await withJournalDaemon { daemonPort, database in
       try await append(1...3, to: database)
@@ -182,7 +182,7 @@ final class SyncedCopyTests {
       try await waitForEvent(60, in: copy)
       try expectSameTables(copy, database)
     }
-    try await waitForState(of: client) { $0 != .connected }
+    try await waitForState(of: client) { $0.connection != .connected }
     try await withJournalDaemon { daemonPort, database in
       try await append(61...70, to: database)
       port.setValue(daemonPort)
@@ -202,10 +202,44 @@ final class SyncedCopyTests {
       let token = LockIsolated(ClientToken(rawValue: "wrong-token")!)
       let clock = TestClock()
       let client = try makeClient(openCopy(), clock: clock) { ConnectionSettings(port: port, token: token.value) }
-      try await waitForState(of: client) { $0.reason == .connection(.tokenRefused) }
+      try await waitForState(of: client) { $0.connection.reason == .connection(.tokenRefused) }
       token.setValue(testToken)
       try await waitUntilConnected(client, advancing: clock)
       await client.stop()
+    }
+  }
+
+  @Test
+  func updatedClientCarriesOnAfterUnknownEvent() async throws {
+    try await withJournalDaemon { port, database in
+      let connections = LockIsolated<[DaemonClient]>([])
+      let connect: SyncClient.Connect = {
+        let connection = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+        connections.withValue { $0.append(connection) }
+        return connection
+      }
+      try await append(1...5, to: database)
+      try await EventLog(database: database, types: [JournalCleared.self]).write { try $0.append(JournalCleared()) }
+      try await append(7...9, to: database)
+
+      let oldCopy = try openCopy()
+      let oldClient = SyncClient(copy: oldCopy, connect: connect)
+      try await waitForState(of: oldClient) { $0.unappliedEvent != nil }
+      let unapplied = UnappliedEvent(sequence: 6, name: JournalCleared.name, problem: .unknownType)
+      expectNoDifference(oldClient.state, SyncState(connection: .connected, unappliedEvent: unapplied))
+      #expect(try await oldCopy.position?.sequence == 5)
+      expectNoDifference(try entries(in: oldCopy.database), expectedEntries(upTo: 5))
+      while database.logGrowth.listenerCount > 0 { try await Task.sleep(for: .milliseconds(1)) }
+      #expect(try await connections.value[0].status().clients == 1)
+      await oldClient.stop()
+
+      let newCopy = try openCopy(eventTypes: [JournalExtended.self, JournalCleared.self])
+      #expect(try await newCopy.position?.sequence == 5)
+      let newClient = SyncClient(copy: newCopy, connect: connect)
+      try await waitForEvent(9, in: newCopy)
+      try expectSameTables(newCopy, database)
+      #expect(newClient.state == SyncState(connection: .connected))
+      await newClient.stop()
     }
   }
 
@@ -222,14 +256,14 @@ final class SyncedCopyTests {
   }
 
   /// Runs until the suite's time limit if no state matches.
-  private func waitForState(of client: SyncClient, where matches: (ConnectionState) -> Bool) async throws {
+  private func waitForState(of client: SyncClient, where matches: (SyncState) -> Bool) async throws {
     for await state in client.states where matches(state) { return }
     Issue.record("The client stopped as \(client.state)")
   }
 
   /// Advances the clock until then, because a wait may start after any one advance.
   private func waitUntilConnected(_ client: SyncClient, advancing clock: TestClock<Duration>) async throws {
-    while client.state != .connected {
+    while client.state.connection != .connected {
       await clock.advance(by: .seconds(5))
       try await Task.sleep(for: .milliseconds(1))
     }
@@ -241,8 +275,8 @@ final class SyncedCopyTests {
     return try await withDaemonAndDatabase(file: daemonFile, migrator: migrator, body)
   }
 
-  private func openCopy() throws -> SyncedCopy {
-    try SyncedCopy(file: folder.appending(path: "copy.sqlite"), eventTypes: [JournalExtended.self]) { $0.registerJournal() }
+  private func openCopy(eventTypes: [any DaemonEvent.Type] = [JournalExtended.self]) throws -> SyncedCopy {
+    try SyncedCopy(file: folder.appending(path: "copy.sqlite"), eventTypes: eventTypes) { $0.registerJournal() }
   }
 
   private func startSyncing(_ copy: SyncedCopy, port: Int) async throws -> Task<Void, any Error> {
@@ -316,6 +350,14 @@ private struct JournalExtended: DaemonEvent {
       sql: "INSERT INTO journal (id, text) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET text = text || excluded.text",
       arguments: [number % Self.entryCount, "\(number),"]
     )
+  }
+}
+
+private struct JournalCleared: DaemonEvent {
+  static let name = "test.journalCleared"
+
+  func apply(to db: Database) throws {
+    try db.execute(sql: "DELETE FROM journal")
   }
 }
 

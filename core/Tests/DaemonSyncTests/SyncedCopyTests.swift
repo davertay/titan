@@ -58,20 +58,26 @@ final class SyncedCopyTests {
   func stopsAtUnknownEvent() async throws {
     let copy = try open()
     let unknown = LoggedEvent(sequence: 2, name: "note.later", payload: "{}")
-    await #expect(throws: SyncedCopyError.unknownEvent(sequence: 2, name: "note.later")) {
+    await #expect(throws: UnappliedEvent(sequence: 2, name: "note.later", problem: .unknownType)) {
       try await copy.receive([added(1), unknown, added(3)])
     }
     try await expectContents(of: copy, notes: [1], position: position(1))
   }
 
-  @Test(arguments: [#"{"id":"text"}"#, #"{"id":1}"#, #"{"id":2,"failsAfterChange":true}"#])
-  func undoesEventItCannotApply(payload: String) async throws {
+  @Test(arguments: [
+    (#"{"id":"private words"}"#, "Wrong type at /id."),
+    (#"{"id":1}"#, "SQLite error 1555: UNIQUE constraint failed: notes.id"),
+    (#"{"id":2,"failsAfterChange":true}"#, "NoteFailure"),
+  ])
+  func undoesAndReportsEventItCannotApply(payload: String, reason: String) async throws {
     let copy = try open()
     let bad = LoggedEvent(sequence: 2, name: NoteAdded.name, payload: payload)
-    let error = await #expect(throws: SyncedCopyError.self) { try await copy.receive([added(1), bad, added(3)]) }
-    guard case .notApplied(sequence: 2, name: NoteAdded.name, _) = error else {
-      Issue.record("Unexpected error: \(String(describing: error))")
-      return
+    await withKnownIssue {
+      await #expect(throws: UnappliedEvent(sequence: 2, name: NoteAdded.name, problem: .failed)) {
+        try await copy.receive([added(1), bad, added(3)])
+      }
+    } matching: {
+      $0.description.contains("event 2, note.added") && $0.description.contains(reason) && !$0.description.contains("private words")
     }
     try await expectContents(of: copy, notes: [1], position: position(1))
   }
@@ -316,8 +322,12 @@ private struct NoteAdded: DaemonEvent {
 
   func apply(to db: Database) throws {
     try Note.insert { Note(id: id) }.execute(db)
-    if failsAfterChange == true { throw CocoaError(.featureUnsupported) }
+    if failsAfterChange == true { throw NoteFailure(text: "private words") }
   }
+}
+
+private struct NoteFailure: Error {
+  var text: String
 }
 
 private struct WorkflowAdded: DaemonEvent {
