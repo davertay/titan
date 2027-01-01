@@ -18,10 +18,12 @@ actor HostSession: AgentSession {
 
   nonisolated let id: String
   private let clock: any Clock<Duration>
-  private let logger: Logger
+  /// Carries the session ID.
+  nonisolated let logger: Logger
   private let onEnd: @Sendable () -> Void
   private let starting = AsyncThrowingStream<Never, any Error>.makeStream()
   private var state = State.waitingForHost
+  private var lostConnection = false
   private var commands: AsyncStream<DaemonMessage>.Continuation?
   private var commandCount = 0
   private var endWaiters: [CheckedContinuation<Void, Never>] = []
@@ -121,6 +123,8 @@ actor HostSession: AgentSession {
 
   /// Must not be called for a connection that `register` refused.
   func connectionLost(reason: String) {
+    if hasEnded { return }
+    lostConnection = true
     if case .starting = state {
       limitStart(to: Self.exitCodeLimit) { _ in reason }
     } else {
@@ -155,7 +159,9 @@ actor HostSession: AgentSession {
     if hasEnded { return stopHost() }
     Task {
       let exit = await host.waitUntilExit()
-      logger.info("Host exited", metadata: ["reason": "\(exit.reason)"])
+      // A dying host can lose its connection first, which already ends the session.
+      let isUnexpected = !hasEnded || lostConnection
+      logger.log(level: isUnexpected ? .warning : .info, "Host exited", metadata: ["reason": "\(exit.reason)"])
       end(reason: exit.reason)
     }
   }
@@ -181,7 +187,7 @@ actor HostSession: AgentSession {
     startLimits = []
   }
 
-  private func issue(_ command: HostCommand) -> String {
+  func issue(_ command: HostCommand) -> String {
     commandCount += 1
     let commandID = "c\(commandCount)"
     commands?.yield(.command(.init(id: commandID, command: command)))

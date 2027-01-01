@@ -11,7 +11,7 @@ final class InMemoryHostTokenStore: HostTokenStoring {
     sessions.withLock { $0[token] = nil }
   }
 
-  func session(for token: String) -> HostSession? {
-    sessions.withLock { $0 }.first { $0.key.matches(token) }?.value
+  func session(for token: HostToken) -> HostSession? {
+    sessions.withLock { $0 }.first { $0.key.matches(token.rawValue) }?.value
   }
 }

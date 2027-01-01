@@ -12,16 +12,14 @@ struct LocalProcessProvisioner: HostProvisioning {
   private let executable: HostExecutable
   private let environment: [String: String]
   private let port: ListeningPort
-  private let logger: Logger
   @Dependency(\.continuousClock)
   private var clock
 
   /// - Parameter environment: The daemon's own. Hosts don't get its `TITAN_` variables, because one holds the client token.
-  init(executable: HostExecutable, environment: [String: String], port: ListeningPort, logger: Logger) {
+  init(executable: HostExecutable, environment: [String: String], port: ListeningPort) {
     self.executable = executable
     self.environment = environment
     self.port = port
-    self.logger = logger
   }
 
   func launch(_ credentials: HostCredentials) async throws -> any RunningHost {
@@ -40,16 +38,15 @@ struct LocalProcessProvisioner: HostProvisioning {
     let stderr = Pipe()
     process.standardError = stderr
 
-    var hostLogger = logger
-    hostLogger[metadataKey: "session"] = "\(credentials.sessionID)"
+    let logger = Logger.current
     let host: LocalHostProcess
     do {
-      host = try LocalHostProcess(running: process, clock: clock, logger: hostLogger)
+      host = try LocalHostProcess(running: process, clock: clock, logger: logger)
     } catch {
       throw HostLaunchError.notRun(path: executable.url.path(percentEncoded: false), reason: error.localizedDescription)
     }
-    HostErrorLog(token: credentials.token, logger: hostLogger).drain(stderr.fileHandleForReading)
-    hostLogger.info("Launched a host", metadata: ["pid": "\(host.pid)"])
+    HostErrorLog(token: credentials.token, logger: logger).drain(stderr.fileHandleForReading)
+    logger.info("Launched a host", metadata: ["pid": "\(host.pid)"])
     return host
   }
 }

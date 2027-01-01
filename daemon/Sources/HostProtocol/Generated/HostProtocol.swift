@@ -74,6 +74,8 @@ public enum HostMessage: Codable, Hashable, Sendable {
   case register(Register)
   /// Something that happened while the host carried out a command.
   case event(Event)
+  /// A programming error in the host, or a state it can't continue from. Allowed at any time after `register`.
+  case diagnostic(Diagnostic)
   /// A `type` this version of the schema doesn't know, kept as its original JSON.
   case unknown(JSONValue)
 
@@ -138,6 +140,44 @@ public enum HostMessage: Codable, Hashable, Sendable {
     }
   }
 
+  public struct Diagnostic: Codable, Hashable, Sendable {
+    public var severity: DiagnosticSeverity
+    public var message: String
+    /// The source file that reported it, relative to `host/`.
+    public var file: String?
+    public var line: Int?
+
+    private enum CodingKeys: String, CodingKey {
+      case severity = "severity"
+      case message = "message"
+      case file = "file"
+      case line = "line"
+    }
+
+    public init(severity: DiagnosticSeverity, message: String, file: String? = nil, line: Int? = nil) {
+      self.severity = severity
+      self.message = message
+      self.file = file
+      self.line = line
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.severity = try container.decode(DiagnosticSeverity.self, forKey: .severity)
+      self.message = try container.decode(String.self, forKey: .message)
+      self.file = try container.decodeIfPresent(String.self, forKey: .file)
+      self.line = try container.decodeIfPresent(Int.self, forKey: .line)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.severity, forKey: .severity)
+      try container.encode(self.message, forKey: .message)
+      try container.encodeIfPresent(self.file, forKey: .file)
+      try container.encodeIfPresent(self.line, forKey: .line)
+    }
+  }
+
   private enum TagKey: String, CodingKey {
     case tag = "type"
   }
@@ -147,6 +187,7 @@ public enum HostMessage: Codable, Hashable, Sendable {
     switch try container.decode(String.self, forKey: .tag) {
     case "register": self = .register(try Register(from: decoder))
     case "event": self = .event(try Event(from: decoder))
+    case "diagnostic": self = .diagnostic(try Diagnostic(from: decoder))
     default: self = .unknown(try JSONValue(from: decoder))
     }
   }
@@ -161,9 +202,46 @@ public enum HostMessage: Codable, Hashable, Sendable {
       var container = encoder.container(keyedBy: TagKey.self)
       try container.encode("event", forKey: .tag)
       try value.encode(to: encoder)
+    case .diagnostic(let value):
+      var container = encoder.container(keyedBy: TagKey.self)
+      try container.encode("diagnostic", forKey: .tag)
+      try value.encode(to: encoder)
     case .unknown(let value):
       try value.encode(to: encoder)
     }
+  }
+}
+
+/// How serious a diagnostic is.
+public enum DiagnosticSeverity: RawRepresentable, Codable, Hashable, Sendable {
+  case warning
+  case error
+  /// A value this version of the schema doesn't know.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "warning": self = .warning
+    case "error": self = .error
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .warning: "warning"
+    case .error: "error"
+    case .unknown(let rawValue): rawValue
+    }
+  }
+
+  public init(from decoder: any Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
   }
 }
 

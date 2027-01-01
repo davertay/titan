@@ -76,6 +76,16 @@ extension HostMessage {
     switch self {
     case .register: false
     case .event(let message): message.event.hasUnknown
+    case .diagnostic(let message): message.severity.hasUnknown
+    case .unknown: true
+    }
+  }
+}
+
+extension DiagnosticSeverity {
+  var hasUnknown: Bool {
+    switch self {
+    case .warning, .error: false
     case .unknown: true
     }
   }

@@ -4,6 +4,7 @@ import Dependencies
 import DependenciesTestSupport
 import Foundation
 import HostProtocol
+import IssueReporting
 import Testing
 
 @testable import TitanDaemon
@@ -123,7 +124,7 @@ struct HostSessionTests {
       try await host.send(message)
       let refusal = HostRefusal.notRegistered
       #expect(try await host.closure() == .init(code: 1007, reason: refusal.reason))
-      #expect(hosts.log.text.contains(refusal.reason))
+      #expect(hosts.log.warnings.contains { $0.contains(refusal.reason) && $0.contains(credentials.sessionID) })
       starting.cancel()
     }
   }
@@ -318,6 +319,9 @@ struct HostSessionTests {
       try await hosts.waitForNoConnections()
       try await hosts.log.waitFor("Host exited")
       try await hosts.expectCleanEnd(credentials, reason: reason)
+      #expect(hosts.log.warnings.count == 1)
+      #expect(hosts.log.warnings.first?.contains("Host exited") == true)
+      #expect(hosts.log.warnings.first?.contains(session.id) == true)
     }
   }
 
@@ -347,6 +351,10 @@ struct HostSessionTests {
       #expect(try await host.closure() == .init(code: 1007, reason: reason))
       await session.waitUntilEnded()
       await #expect(throws: AgentSessionError.ended(reason: reason)) { try await session.send("hi") }
+      try await hosts.log.waitFor("Host exited")
+      #expect(hosts.log.warnings.count == 1)
+      #expect(hosts.log.warnings.first?.contains(reason) == true)
+      #expect(hosts.log.warnings.first?.contains(session.id) == true)
     }
   }
 
@@ -363,6 +371,8 @@ struct HostSessionTests {
       #expect(hosts.provisioner.process(for: session.id)?.isRunning == false)
       #expect(try await host.closure().code == 1000)
       #expect(await hosts.accepts(token) == false)
+      try await hosts.log.waitFor("Host exited")
+      #expect(hosts.log.warnings == [])
     }
   }
 
@@ -428,6 +438,92 @@ struct HostSessionTests {
       }
     }
     await session.waitUntilEnded()
+  }
+
+  @Test
+  func unencodableCommandIsLoggedWithoutItsText() async throws {
+    try await withIssueReporters([LogIssueReporter()]) {
+      try await withHosts { hosts in
+        let sessionID = try await sendUnencodableCommand(hosts)
+        let entry = try #require(hosts.log.text.split(separator: "\n").first { $0.contains("Couldn't encode a command") })
+        #expect(entry.hasPrefix("error "))
+        #expect(entry.contains("TitanDaemon/HostConnection.swift:"))
+        #expect(entry.contains(sessionID))
+        #expect(!hosts.log.text.contains(Self.unencodableText))
+      }
+    }
+  }
+
+  /// The known-issue block must surround the daemon, because the daemon's tasks inherit it when they start.
+  @Test
+  func knownIssueCatchesDiagnosticFromServerTasks() async throws {
+    try await withKnownIssue {
+      try await withHosts { hosts in _ = try await sendUnencodableCommand(hosts) }
+    } matching: { issue in
+      issue.comments.contains { $0.rawValue.contains("Couldn't encode a command for a host.") }
+    }
+  }
+
+  @Test
+  func reportsHostDiagnosticInAnyStateWithoutDisturbingCommand() async throws {
+    try await withIssueReporters([LogIssueReporter()]) {
+      try await withHosts { hosts in
+        let (starting, credentials) = try await hosts.launch()
+        let host = TestHost(port: hosts.port, token: credentials.token)
+        try await host.register(sessionID: credentials.sessionID)
+        let start = try await host.nextCommand()
+        try await host.send(.diagnostic(.init(severity: .warning, message: "while starting", file: "src/session.ts", line: 42)))
+        try await host.send(.sessionStarted, answering: start)
+        let session = try await starting.value
+        try await host.send(.diagnostic(.init(severity: .error, message: "while idle", file: "src/session.ts")))
+
+        let events = try await session.send("hi")
+        let (_, command) = try await host.nextPrompt()
+        try await host.send(.textDelta(.init(text: "still ")), answering: command)
+        try await host.send(.diagnostic(.init(severity: .unknown("critical"), message: "during a turn")))
+        try await host.send(.textDelta(.init(text: "here")), answering: command)
+        try await host.send(.turnEnd(.init(reason: .completed)), answering: command)
+        #expect(try await Self.collect(events) == [.text("still "), .text("here")])
+
+        let entries = hosts.log.warnings
+        #expect(entries.count == 3)
+        for (entry, text) in zip(
+          entries,
+          [
+            "warning Host diagnostic at src/session.ts:42: while starting ",
+            "error Host diagnostic at src/session.ts: while idle ",
+            "error Host diagnostic: during a turn ",
+          ]
+        ) {
+          #expect(entry.hasPrefix(text))
+          #expect(entry.contains(session.id))
+        }
+      }
+    }
+  }
+
+  /// `withHosts` checks that the log has no token.
+  @Test
+  func redactsTokenInHostDiagnostic() async throws {
+    try await withIssueReporters([LogIssueReporter()]) {
+      try await withHosts { hosts in
+        let (session, host) = try await hosts.startSession()
+        let token = try #require(hosts.token(for: session)).rawValue
+        try await host.send(.diagnostic(.init(severity: .error, message: "sent \(token).", file: "src/\(token).ts", line: 1)))
+        try await hosts.log.waitFor("Host diagnostic at src/<token>.ts:1: sent <token>.")
+      }
+    }
+  }
+
+  private static let unencodableText = "invisible ink"
+
+  /// Returns the session's ID once its host has received a later command.
+  private func sendUnencodableCommand(_ hosts: Hosts) async throws -> String {
+    let (session, host) = try await hosts.startSession()
+    _ = await (session as? HostSession)?.issue(.unknown(["text": .string(Self.unencodableText), "number": .double(.nan)]))
+    _ = try await session.send("hi")
+    #expect(try await host.nextPrompt().text == "hi")
+    return session.id
   }
 
   /// Runs a daemon that starts sessions on hosts played by `body`, then checks that every host is stopped and no token was logged.

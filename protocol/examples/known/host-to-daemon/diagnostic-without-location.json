@@ -1,0 +1,5 @@
+{
+  "type": "diagnostic",
+  "severity": "warning",
+  "message": "The session is in an unlikely state"
+}

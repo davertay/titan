@@ -1,0 +1,7 @@
+{
+  "type": "diagnostic",
+  "severity": "error",
+  "message": "m",
+  "file": "src/session.ts",
+  "line": "42"
+}

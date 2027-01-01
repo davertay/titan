@@ -6,6 +6,7 @@ import {
   decodeHostMessage,
   encodeDaemonMessage,
   encodeHostMessage,
+  type DiagnosticSeverity,
   type ErrorCode,
   type HostCommand,
   type HostEvent,
@@ -67,6 +68,8 @@ function hostMessageHasUnknown(message: HostMessage): boolean {
       return false;
     case "event":
       return eventHasUnknown(message.event);
+    case "diagnostic":
+      return severityIsUnknown(message.severity);
     case "unknown":
       return true;
   }
@@ -94,6 +97,11 @@ function eventHasUnknown(event: HostEvent): boolean {
     case "unknown":
       return true;
   }
+}
+
+function severityIsUnknown(severity: DiagnosticSeverity): boolean {
+  const known: DiagnosticSeverity[] = ["warning", "error"];
+  return !known.includes(severity);
 }
 
 function turnEndReasonIsUnknown(reason: TurnEndReason): boolean {

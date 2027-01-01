@@ -15,3 +15,14 @@ swift run titanctl prompt "hi"     # Add --session <id> to continue a session
 
 Hosts get the daemon's environment without any `TITAN_` variable, plus their own `TITAN_HOST_TOKEN`.
 
+## Log
+
+`titand` logs to stderr and the unified log, which cuts entries off after about 1 KB. Use the full path, because `log` is a builtin in zsh:
+
+```bash
+/usr/bin/log show --last 10m --predicate 'subsystem == "com.handinclaw.titan.daemon"'
+```
+
+Log to `Logger.current` for the session ID. Detached tasks don't inherit it, so pass them a logger.
+
+To expect a diagnostic in a test, put `withKnownIssue` around the whole daemon: its tasks don't see a block that starts after they do.

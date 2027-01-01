@@ -13,8 +13,8 @@ protocol ClientAuthorizing: Sendable {
 protocol HostTokenStoring: Sendable {
   func add(_ token: HostToken, for session: HostSession)
   func revoke(_ token: HostToken)
-  /// Returns `nil` unless the token is valid.
-  func session(for token: String) -> HostSession?
+  /// Returns `nil` if the token is unknown or revoked.
+  func session(for token: HostToken) -> HostSession?
 }
 
 /// Each `opened` must be followed by one `closed`.
