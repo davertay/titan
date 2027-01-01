@@ -41,7 +41,7 @@ struct ConnectionServer: Service {
       PromptShutdownChannel(
         base: HTTP1WebSocketUpgradeChannel(
           responder: responder,
-          configuration: .init(ws: .init(closeTimeout: .seconds(Self.closeTimeoutSeconds), validateUTF8: true)),
+          configuration: .init(ws: .init(maxFrameSize: Self.maxMessageSize, closeTimeout: .seconds(Self.closeTimeoutSeconds), validateUTF8: true)),
           shouldUpgrade: { request, channel, _ in try await upgradeDecision(for: request, on: channel) }
         )
       )

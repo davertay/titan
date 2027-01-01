@@ -359,6 +359,22 @@ struct HostSessionTests {
   }
 
   @Test
+  func acceptsMessageOfSixtyFourKilobytes() async throws {
+    try await withHosts { hosts in
+      let (session, host) = try await hosts.startSession()
+      let events = try await session.send("hi")
+      let (_, command) = try await host.nextPrompt()
+      let message = { (text: String) in
+        #"{"type":"event","seq":2,"commandId":"\#(command.id)","event":{"type":"textDelta","text":"\#(text)"}}"#
+      }
+      let text = String(repeating: "a", count: (1 << 16) - message("").utf8.count)
+      try await host.send(.string(message(text)))
+      var iterator = events.makeAsyncIterator()
+      #expect(try await iterator.next() == .text(text))
+    }
+  }
+
+  @Test
   func endingSessionFailsTurnAndClosesConnection() async throws {
     try await withHosts { hosts in
       let (session, host) = try await hosts.startSession()
