@@ -19,6 +19,8 @@ The database code is in `DaemonStore`, which must not import Hummingbird. In tes
 
 A feature changes state by appending events with `EventLog`. Each is a `DaemonEvent`, a protocol in `core/`'s `DaemonEvents`, and is listed in `Daemon.eventTypes`. The tables are the durable state. Never read old events to work out the current state, because they get deleted.
 
+A client's request to change state is a `DaemonCommand`, also in `DaemonEvents`. Its `CommandHandler` is listed in `Daemon.commandHandlers`. `CommandRunner` runs each command ID once: a result or a `CommandRefusal` is saved and returned to a retry, and any other error saves nothing. Handlers run inside the transaction, so start slow work with `afterCommit`. `startSession` and `sendPrompt` don't use this yet.
+
 Hosts get the daemon's environment without any `TITAN_` variable, plus their own `TITAN_HOST_TOKEN`.
 
 ## Log

@@ -13,12 +13,16 @@ public struct Daemon: Service {
   /// Every type of event that the daemon's features append.
   private static let eventTypes: [any DaemonEvent.Type] = []
 
+  /// The handler for every type of command that the daemon's features define.
+  private static let commandHandlers: [any CommandHandler] = []
+
   private let database: DaemonDatabase
   private let eventLog: EventLog
+  private let commandRunner: CommandRunner
   private let services: [any Service]
   private let logger: Logger
 
-  /// Logs a warning if there is no host to launch, and then refuses to start sessions. Throws if two event types have the same name.
+  /// Logs a warning if there is no host to launch, and then refuses to start sessions. Throws if two event types or two commands have the same name.
   ///
   /// - Parameters:
   ///   - database: Closed when the daemon stops.
@@ -55,12 +59,14 @@ public struct Daemon: Service {
     settings: ConnectionSettings,
     database: DaemonDatabase,
     eventTypes: [any DaemonEvent.Type] = Self.eventTypes,
+    commandHandlers: [any CommandHandler] = Self.commandHandlers,
     hostTokens: any HostTokenStoring,
     launcher: any AgentSessionLaunching,
     logger: Logger,
     onRunning: @escaping @Sendable (Int) async -> Void
   ) throws {
     eventLog = try EventLog(database: database, types: eventTypes)
+    commandRunner = try CommandRunner(eventLog: eventLog, handlers: commandHandlers)
     let connections = ConnectionCounter()
     let sessions = RunningSessions(launcher: launcher)
     self.database = database

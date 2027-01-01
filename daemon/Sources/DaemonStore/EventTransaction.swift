@@ -9,6 +9,7 @@ public final class EventTransaction {
   public let db: Database
   private let listedTypes: Set<ObjectIdentifier>
   private(set) var failure: (any Error)?
+  private(set) var workAfterCommit: [@Sendable () -> Void] = []
 
   init(db: Database, listedTypes: Set<ObjectIdentifier>) {
     self.db = db
@@ -37,5 +38,29 @@ public final class EventTransaction {
       failure = failure ?? error
       throw error
     }
+  }
+
+  /// Registers work to start once the transaction commits. It never runs if the transaction rolls back or the command is refused.
+  ///
+  /// The caller waits for `work`, so it must only start anything slow. It can be lost if the daemon crashes after the commit.
+  /// A feature that needs certainty also saves the work as pending in its own table, and checks for it at startup.
+  public func afterCommit(_ work: @escaping @Sendable () -> Void) {
+    workAfterCommit.append(work)
+  }
+
+  /// If `body` throws, undoes its changes and forgets its work, but leaves the transaction open.
+  func undoingOnError<Result>(_ body: () throws -> Result) throws -> Result {
+    let earlierWork = workAfterCommit
+    var result: Result?
+    do {
+      try db.inSavepoint {
+        result = try body()
+        return .commit
+      }
+    } catch {
+      workAfterCommit = earlierWork
+      throw error
+    }
+    return result!
   }
 }

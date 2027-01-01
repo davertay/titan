@@ -60,7 +60,8 @@ let package = Package(
     .target(
       name: "DaemonEvents",
       dependencies: [
-        .product(name: "SQLiteData", package: "sqlite-data")
+        "ClientProtocol",
+        .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),
 

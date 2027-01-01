@@ -5,6 +5,7 @@ extension DatabaseMigrator {
   static var daemon: Self {
     var migrator = DatabaseMigrator()
     migrator.registerMigration("Create 'events' table", migrate: createTableEvents(_:))
+    migrator.registerMigration("Create 'commandResults' table", migrate: createTableCommandResults(_:))
     return migrator
   }
 }
@@ -17,6 +18,20 @@ private func createTableEvents(_ db: Database) throws {
       "sequence" INTEGER PRIMARY KEY AUTOINCREMENT,
       "name" TEXT NOT NULL,
       "payload" TEXT NOT NULL,
+      "createdAt" TEXT NOT NULL
+    ) STRICT
+    """
+  )
+  .execute(db)
+}
+
+private func createTableCommandResults(_ db: Database) throws {
+  try #sql(
+    """
+    CREATE TABLE "commandResults" (
+      "commandID" TEXT NOT NULL PRIMARY KEY,
+      "command" TEXT NOT NULL,
+      "outcome" TEXT NOT NULL,
       "createdAt" TEXT NOT NULL
     ) STRICT
     """

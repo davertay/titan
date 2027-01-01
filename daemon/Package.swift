@@ -44,6 +44,7 @@ let package = Package(
       name: "DaemonStoreTests",
       dependencies: [
         "DaemonStore",
+        .product(name: "ClientProtocol", package: "core"),
         .product(name: "CustomDump", package: "swift-custom-dump"),
         .product(name: "DaemonEvents", package: "core"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
