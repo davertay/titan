@@ -19,9 +19,10 @@ struct HostConnection: Sendable {
       guard let first = try await messages.next() else { return }
 
       let (outgoing, continuation) = AsyncStream<DaemonMessage>.makeStream()
+      let connectionID: Int
       do throws(HostRefusal) {
         guard case .register(let registration) = Self.decode(first) else { throw .notRegistered }
-        try await session.register(registration, messages: continuation)
+        connectionID = try await session.register(registration, messages: continuation)
       } catch {
         Logger.current.warning("Refused a host's connection", metadata: ["reason": "\(error.reason)"])
         try await outbound.close(error.closeCode, reason: error.reason)
@@ -30,13 +31,13 @@ struct HostConnection: Sendable {
 
       await withTaskGroup { group in
         group.addTask { await send(outgoing, to: outbound) }
-        await receive(&messages, outbound)
+        await receive(&messages, outbound, connectionID: connectionID)
         group.cancelAll()
       }
     }
   }
 
-  /// Closes the connection once the session ends.
+  /// Closes the connection once the session ends or another connection replaces this one. A normal close tells the host to exit.
   private func send(_ messages: AsyncStream<DaemonMessage>, to outbound: WebSocketOutboundWriter) async {
     // Sending fails only once the connection is ending, which also ends `receive`.
     for await message in messages {
@@ -47,28 +48,34 @@ struct HostConnection: Sendable {
       try? await outbound.write(.text(String(decoding: data, as: UTF8.self)))
     }
     closeAfterTimeout()
-    try? await outbound.close(.normalClosure, reason: nil)
+    let hasEnded = await session.hasEnded
+    try? await outbound.close(hasEnded ? .normalClosure : .goingAway, reason: nil)
   }
 
   /// Returns once no more messages can arrive, after telling the session why.
-  private func receive(_ messages: inout WebSocketInboundMessageStream.AsyncIterator, _ outbound: WebSocketOutboundWriter) async {
+  private func receive(
+    _ messages: inout WebSocketInboundMessageStream.AsyncIterator,
+    _ outbound: WebSocketOutboundWriter,
+    connectionID: Int
+  ) async {
     do {
       while let message = try await messages.next() {
+        guard await session.isCurrent(connectionID) else { continue }
         guard let message = Self.decode(message) else {
           let reason = "The host sent a malformed message."
           Logger.current.warning("Closing a host's connection", metadata: ["reason": "\(reason)"])
           try? await outbound.close(.dataInconsistentWithMessage, reason: reason)
-          return await session.end(reason: reason)
+          return await session.end(reason: reason, from: connectionID)
         }
         if case .diagnostic(let diagnostic) = message {
           report(diagnostic)
         } else {
-          await session.receive(message)
+          await session.receive(message, from: connectionID)
         }
       }
-      await session.connectionLost(reason: "The host's connection closed.")
+      await session.connectionLost(connectionID, reason: "The host's connection closed.")
     } catch {
-      await session.connectionLost(reason: "The host's connection failed: \(error)")
+      await session.connectionLost(connectionID, reason: "The host's connection failed: \(error)")
     }
   }
 
@@ -94,7 +101,6 @@ struct HostConnection: Sendable {
 enum HostRefusal: Error, Hashable {
   case notRegistered
   case wrongSession
-  case alreadyConnected
   case sessionEnded
   case unsupportedVersion(Int)
 
@@ -103,7 +109,6 @@ enum HostRefusal: Error, Hashable {
     switch self {
     case .notRegistered: "The first message wasn't a valid registration."
     case .wrongSession: "The session ID doesn't match the token."
-    case .alreadyConnected: "The session already has a host."
     case .sessionEnded: "The session has ended."
     case .unsupportedVersion(let version):
       "Host protocol version \(version) is unsupported. This daemon supports version \(HostProtocolConstants.protocolVersion)."
@@ -113,7 +118,7 @@ enum HostRefusal: Error, Hashable {
   var closeCode: WebSocketErrorCode {
     switch self {
     case .notRegistered: .dataInconsistentWithMessage
-    case .wrongSession, .alreadyConnected, .sessionEnded: .policyViolation
+    case .wrongSession, .sessionEnded: .policyViolation
     case .unsupportedVersion: WebSocketErrorCode(codeNumber: HostProtocolConstants.unsupportedVersionCloseCode)
     }
   }

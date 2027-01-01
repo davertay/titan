@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { DaemonConnection } from "../src/daemon-connection.ts";
 import { EchoDriver } from "../src/echo-driver.ts";
+import { protocolVersion, unsupportedVersionCloseCode } from "../src/generated/host-protocol.ts";
 import { Session } from "../src/session.ts";
 import { StubDaemon } from "./stub-daemon.ts";
 
@@ -26,7 +27,10 @@ afterEach(async () => {
 });
 
 function connect(): DaemonConnection {
-  return new DaemonConnection({ daemon: daemon.url, token }, session, (problem) => problems.push(problem));
+  return new DaemonConnection({ daemon: daemon.url, token }, session, {
+    report: (problem) => problems.push(problem),
+    onResume: () => {},
+  });
 }
 
 /** Runs a command, so everything the host sent before it has arrived. */
@@ -68,20 +72,12 @@ test("drops a diagnostic once the connection has closed", async () => {
   expect(problems).toEqual([]);
 });
 
-test("aborting fails a connection that is already closing", async () => {
-  await daemon.next();
-  connection.close();
-  connection.abort();
-
-  expect(await connection.ended).toBe("failed");
-  expect(problems).toEqual([]);
-});
-
 test("a session outlives its connection and continues on a new one", async () => {
   await daemon.next();
   await flush();
   connection.close();
   await connection.ended;
+  daemon.resumeFrom = 1;
   connection = connect();
 
   expect(await daemon.next()).toMatchObject({ type: "register", sessionId: "s1" });
@@ -89,6 +85,39 @@ test("a session outlives its connection and continues on a new one", async () =>
     { seq: 2, event: { type: "textDelta", text: "hi" } },
     { seq: 3, event: { type: "turnEnd" } },
   ]);
+});
+
+test("sends no event on a new connection until the daemon says what it has", async () => {
+  await daemon.next();
+  await flush();
+  connection.close();
+  await connection.ended;
+  daemon.resumeFrom = undefined;
+  connection = connect();
+  await daemon.next();
+
+  await session.handle({ type: "command", id: "c2", command: { type: "sendPrompt", text: "hi" } });
+  connection.sendDiagnostic({ severity: "error", message: "the next message", location });
+  while (daemon.diagnosticCount === 0) await Bun.sleep(1);
+  daemon.expectDiagnostics({ severity: "error", message: "the next message", ...location });
+  expect(daemon.receivedCount).toBe(0);
+
+  daemon.resume(1);
+  expect(await daemon.next()).toMatchObject({ seq: 2, event: { type: "textDelta" } });
+  expect(await daemon.next()).toMatchObject({ seq: 3, event: { type: "turnEnd" } });
+});
+
+test.each([
+  [1000, "closed", []],
+  [1001, "lost", ["the connection to the daemon closed with code 1001"]],
+  [1009, "lost", ["the connection to the daemon closed with code 1009"]],
+  [unsupportedVersionCloseCode, "failed", [`the daemon refused protocol version ${protocolVersion}`]],
+])("close code %d means the connection is %s", async (code, outcome, reported) => {
+  await daemon.next();
+  daemon.close(code);
+
+  expect<string>(await connection.ended).toBe(outcome);
+  expect(problems).toEqual(reported);
 });
 
 test("discards the events the daemon acknowledges, and keeps the rest", async () => {
@@ -101,6 +130,16 @@ test("discards the events the daemon acknowledges, and keeps the rest", async ()
   await daemon.run("c3", { type: "sendPrompt", text: "" });
   expect(session.unacknowledged.map(({ seq }) => seq)).toEqual([3, 4]);
   expect(problems).toEqual([]);
+});
+
+test("fails instead of sending an event over 64 KB, which would drop every connection", async () => {
+  await daemon.next();
+  await flush();
+  daemon.send("c2", { type: "sendPrompt", text: "é".repeat(1 << 15) });
+
+  expect(await connection.ended).toBe("failed");
+  expect(problems).toEqual(["an event is too long for the daemon"]);
+  expect(daemon.receivedCount).toBe(0);
 });
 
 test("a driver failure is an error event, and the session stays usable", async () => {

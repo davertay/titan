@@ -17,7 +17,7 @@ struct HostSessionLauncher: AgentSessionLaunching {
   private let events: any HostEventSaving
   private let provisioner: any HostProvisioning
   private let logger: Logger
-  @Dependency(\.continuousClock)
+  @Dependency(\.suspendingClock)
   private var clock
   @Dependency(\.uuid)
   private var uuid

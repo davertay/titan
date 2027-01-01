@@ -57,6 +57,7 @@ function daemonMessageHasUnknown(message: DaemonMessage): boolean {
   switch (message.type) {
     case "command":
       return commandHasUnknown(message.command);
+    case "resume":
     case "acknowledgement":
       return false;
     case "unknown":

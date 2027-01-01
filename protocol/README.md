@@ -32,6 +32,7 @@ There is one union per direction, tagged by `type`: `DaemonMessage` (daemon to h
 
 ```json
 {"type":"register","protocolVersion":1,"sessionId":"s1"}
+{"type":"resume","seq":0}
 {"type":"command","id":"c1","command":{"type":"startSession"}}
 {"type":"event","seq":1,"commandId":"c1","event":{"type":"sessionStarted"}}
 {"type":"command","id":"c2","command":{"type":"sendPrompt","text":"hi"}}
@@ -45,8 +46,27 @@ There is one union per direction, tagged by `type`: `DaemonMessage` (daemon to h
 
 ### Registration
 
-- `register` is the first frame on a connection and has no `seq`. The daemon sends no reply to it.
+- `register` is the first frame on every connection and has no `seq`.
+- The daemon answers it with `resume`, before anything else. Its `seq` is the last one saved for the session, or 0 if none.
 - The daemon refuses an unsupported version by closing the WebSocket with close code 4001 and a readable reason.
+
+### Reconnecting
+
+A session outlives its connections, and a turn carries on while the host is disconnected.
+
+- After `resume`, the host discards the events that the daemon has and resends the rest in order. It sends no event on a connection before that.
+- A new connection with the same token replaces the old one. The daemon ignores anything that still arrives on the old one.
+- After 5 minutes without a reconnect, the host exits and the daemon ends the session. Time asleep doesn't count, and a reconnect resets the limit. A connection counts once the host has its `resume`.
+- The daemon doesn't resend a command that is lost in a drop.
+
+| What happened | Host does |
+| --- | --- |
+| Normal close, 1000: the session ended | Exits |
+| Token refused, HTTP 401 | Exits |
+| Protocol version refused, 4001 | Exits |
+| The daemon sent a malformed message | Closes with 1007 and exits |
+| An event is over the size limit | Exits |
+| Any other close, or it can't connect | Redials |
 
 ### Commands and events
 
@@ -66,13 +86,18 @@ There is one union per direction, tagged by `type`: `DaemonMessage` (daemon to h
 - The host keeps every event in memory, with no size limit, until it is acknowledged.
 - The daemon ignores an event whose `seq` it already has, and ends the session if a `seq` is skipped.
 
+### Size
+
+- A message from the host is at most 64 KB. The daemon drops a connection that sends a longer one.
+- The host exits rather than send a longer event, because it would have to resend it on every new connection.
+
 ### Diagnostics
 
 - A `diagnostic` reports a programming error in the host, or a state it can't continue from. The host can send one at any time after `register`.
 - It has no `commandId`, because it may belong to no command, and it never affects the command in progress.
 - It has no `seq`, and is never saved or acknowledged. Delivery is best effort, and the host's stderr is the backup.
 - The host leaves out `file` and `line` when it doesn't know them.
-- The host cuts a long `message` short, because the daemon drops a connection that sends a message over 64 KB.
+- The host cuts a long `message` short to stay within the size limit.
 
 ### Decoding
 

@@ -61,9 +61,11 @@ final class TestHostProcess: RunningHost {
 /// A host played by the test over a real WebSocket.
 final class TestHost: Sendable {
   private let task: URLSessionWebSocketTask
-  private let lastSeq = Mutex(0)
+  private let lastSeq: Mutex<Int>
 
-  init(port: Int, token: HostToken) {
+  /// - Parameter lastSeq: The last event already sent on an earlier connection.
+  init(port: Int, token: HostToken, lastSeq: Int = 0) {
+    self.lastSeq = Mutex(lastSeq)
     task = URLSession.shared.webSocketTask(with: request(path: "/host", port: port, authorization: "Bearer \(token.rawValue)"))
     task.resume()
   }
@@ -85,14 +87,25 @@ final class TestHost: Sendable {
     return command
   }
 
-  /// Skips acknowledgements, which can arrive at any time.
+  /// The `seq` in the daemon's answer to `register`. Call it before anything else that receives.
+  func nextResume() async throws -> Int {
+    guard case .resume(let resume) = try await receive() else { throw UnexpectedMessage() }
+    return resume.seq
+  }
+
+  /// Skips `resume`, and acknowledgements, which can arrive at any time.
   private func nextMessage() async throws -> DaemonMessage {
     while true {
-      guard case .string(let text) = try await task.receive() else { throw UnexpectedMessage() }
-      let message = try JSONDecoder().decode(DaemonMessage.self, from: Data(text.utf8))
-      if case .acknowledgement = message { continue }
-      return message
+      switch try await receive() {
+      case .resume, .acknowledgement: continue
+      case let message: return message
+      }
     }
+  }
+
+  private func receive() async throws -> DaemonMessage {
+    guard case .string(let text) = try await task.receive() else { throw UnexpectedMessage() }
+    return try JSONDecoder().decode(DaemonMessage.self, from: Data(text.utf8))
   }
 
   /// Waits for a prompt and returns its text with the command to answer.
@@ -118,7 +131,7 @@ final class TestHost: Sendable {
     try await task.send(message)
   }
 
-  /// Waits for the daemon to close the connection. Any message but an acknowledgement is an error.
+  /// Waits for the daemon to close the connection. Any message but `resume` or an acknowledgement is an error.
   func closure() async throws -> Closure {
     do {
       _ = try await nextMessage()

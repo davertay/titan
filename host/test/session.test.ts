@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Driver, DriverEvent } from "../src/driver.ts";
-import type { HostCommand, HostEvent, HostMessage } from "../src/generated/host-protocol.ts";
+import type {
+  HostCommand,
+  HostEvent,
+  HostMessage,
+  HostMessageEvent,
+} from "../src/generated/host-protocol.ts";
 import { Session } from "../src/session.ts";
 
 /** Echoes prompts in one delta. Replace a method to make it fail or wait. */
@@ -31,7 +36,7 @@ beforeEach(() => {
   driver = new FakeDriver();
   sent = [];
   session = new Session("s1", driver);
-  session.attach((message) => sent.push(message));
+  session.resume(0, (message) => sent.push(message));
 });
 
 function handle(id: string, command: HostCommand): Promise<void> {
@@ -126,11 +131,11 @@ describe("refused commands", () => {
 });
 
 describe("changing connections", () => {
-  test("a turn carries on without a connection, and its later events go to the next one", async () => {
+  test("a turn carries on without a connection, and the next one gets what the daemon missed, then the rest", async () => {
     const first: HostMessage[] = [];
     const second: HostMessage[] = [];
     const sendFirst = (message: HostMessage) => void first.push(message);
-    session.attach(sendFirst);
+    session.resume(0, sendFirst);
     await handle("c1", start);
     const pauses = [Promise.withResolvers<void>(), Promise.withResolvers<void>()] as const;
     driver.sendPrompt = () => stream("one ", pauses[0].promise, "two ", pauses[1].promise, "three");
@@ -140,7 +145,11 @@ describe("changing connections", () => {
     session.detach(sendFirst);
     pauses[0].resolve();
     await Bun.sleep(0);
-    session.attach((message) => second.push(message));
+    session.resume(1, (message) => second.push(message));
+    expect(second).toEqual([
+      { type: "event", seq: 2, commandId: "c2", event: delta("one ") },
+      { type: "event", seq: 3, commandId: "c2", event: delta("two ") },
+    ]);
     pauses[1].resolve();
     await turn;
 
@@ -148,16 +157,17 @@ describe("changing connections", () => {
       { type: "event", seq: 1, commandId: "c1", event: sessionStarted },
       { type: "event", seq: 2, commandId: "c2", event: delta("one ") },
     ]);
-    expect(second).toEqual([
+    expect(second.slice(2)).toEqual([
       { type: "event", seq: 4, commandId: "c2", event: delta("three") },
       { type: "event", seq: 5, commandId: "c2", event: turnEnd },
     ]);
+    expect(session.unacknowledged).toEqual(second as HostMessageEvent[]);
   });
 
   test("detaching a replaced connection leaves the new one attached", async () => {
     const replaced = () => {};
-    session.attach(replaced);
-    session.attach((message) => sent.push(message));
+    session.resume(0, replaced);
+    session.resume(0, (message) => sent.push(message));
     session.detach(replaced);
     await handle("c1", start);
 

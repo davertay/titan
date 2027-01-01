@@ -27,6 +27,15 @@
           "required": ["type", "id", "command"]
         },
         {
+          "description": "The daemon's answer to `register`. The host forgets every event up to and including this `seq`, and resends the rest.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "resume" },
+            "seq": { "type": "integer", "description": "The last event the daemon has saved for the session, or 0 if none." }
+          },
+          "required": ["type", "seq"]
+        },
+        {
           "description": "Every event up to and including this `seq` is saved, so the host can forget them.",
           "type": "object",
           "properties": {

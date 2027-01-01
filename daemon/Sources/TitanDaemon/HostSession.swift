@@ -1,12 +1,12 @@
 import HostProtocol
 import Logging
 
-/// A session run by the host that registers for it. It ends for good when that host exits or loses its connection.
-/// Both usually happen, in either order, and only the first counts.
+/// A session run by the host that registers for it. It outlives the host's connections, and ends for good when the host
+/// exits or stays away for too long.
 actor HostSession: AgentSession {
   static let startLimit = Duration.seconds(15)
-  /// How long a start waits, after losing the connection, for the exit code of a host that is on its way out.
-  static let exitCodeLimit = Duration.seconds(1)
+  /// How long a host can stay away after losing its connection.
+  static let reconnectLimit = Duration.seconds(300)
   /// How long events collect before they are saved together. Each commit can wait for a disk flush.
   static let saveInterval = Duration.milliseconds(100)
 
@@ -20,9 +20,9 @@ actor HostSession: AgentSession {
 
   private enum Connection {
     case awaited
-    case open(messages: AsyncStream<DaemonMessage>.Continuation)
-    /// The host's side ended it.
-    case lost
+    case open(id: Int, messages: AsyncStream<DaemonMessage>.Continuation)
+    /// The session is waiting for its host to come back.
+    case lost(id: Int, limit: Task<Void, any Error>)
     /// The session's end closed it.
     case closed
   }
@@ -36,19 +36,23 @@ actor HostSession: AgentSession {
   private let starting = AsyncThrowingStream<Never, any Error>.makeStream()
   private var state = State.waitingForHost
   private var connection = Connection.awaited
+  private var connectionCount = 0
   private var commandCount = 0
   /// The `seq` of the newest event received, whether or not it is saved yet.
   private var lastSeq = 0
+  private var lastSavedSeq = 0
   private var unsavedEvents: [HostMessage.Event] = []
   /// Runs while there are unsaved events.
   private var saving: Task<Void, Never>?
   private var endWaiters: [CheckedContinuation<Void, Never>] = []
-  private var startLimits: [Task<Void, any Error>] = []
+  private var startLimit: Task<Void, any Error>?
   private var launching: Task<Void, any Error>?
   private var host: (any RunningHost)?
   private var stopping: Task<Void, Never>?
 
-  /// - Parameter onEnd: Called once, before anyone waiting on the session learns that it ended.
+  /// - Parameters:
+  ///   - clock: Must not count time asleep, or a host that was away when the Mac went to sleep has no time to return.
+  ///   - onEnd: Called once, before anyone waiting on the session learns that it ended.
   init(id: String, events: any HostEventSaving, clock: any Clock<Duration>, logger: Logger, onEnd: @escaping @Sendable () -> Void) {
     self.id = id
     self.events = events
@@ -63,10 +67,7 @@ actor HostSession: AgentSession {
   /// Launches nothing if the session has already ended.
   func start(launch: @escaping @Sendable () async throws -> any RunningHost) async throws {
     if !hasEnded {
-      limitStart(to: Self.startLimit) { state in
-        let problem = if case .waitingForHost = state { "didn't connect" } else { "connected, but didn't start the session" }
-        return "The host \(problem) within \(Self.startLimit.components.seconds) seconds."
-      }
+      startLimit = clock.after(Self.startLimit) { await self.failStart() }
       let launching = Task { watch(try await launch()) }
       self.launching = launching
       try await launching.value
@@ -75,9 +76,10 @@ actor HostSession: AgentSession {
     try Task.checkCancellation()
   }
 
+  /// Also refuses a prompt as busy while the host is away.
   func send(_ prompt: String) throws -> AsyncThrowingStream<AgentEvent, any Error> {
     switch state {
-    case .idle: break
+    case .idle: guard case .open = connection else { throw AgentSessionError.busy }
     case .waitingForHost, .starting, .runningTurn: throw AgentSessionError.busy
     case .ended(let reason): throw AgentSessionError.ended(reason: reason)
     }
@@ -96,9 +98,9 @@ actor HostSession: AgentSession {
 
   // MARK: - Host side
 
-  /// Makes the caller's connection the session's only one. `messages` finishes when the session ends.
-  /// A refusal leaves a session that already has a host as it is.
-  func register(_ registration: HostMessage.Register, messages: AsyncStream<DaemonMessage>.Continuation) throws(HostRefusal) {
+  /// Makes the caller's connection the session's only one, replacing any earlier one. `messages` finishes when the connection
+  /// is replaced or the session ends. Returns an ID for the connection. A refusal leaves a session that has had a host as it is.
+  func register(_ registration: HostMessage.Register, messages: AsyncStream<DaemonMessage>.Continuation) throws(HostRefusal) -> Int {
     guard registration.protocolVersion == HostProtocolConstants.protocolVersion else {
       let refusal = HostRefusal.unsupportedVersion(registration.protocolVersion)
       if case .waitingForHost = state { end(reason: refusal.reason) }
@@ -106,14 +108,26 @@ actor HostSession: AgentSession {
     }
     guard registration.sessionId == id else { throw .wrongSession }
     if hasEnded { throw .sessionEnded }
-    guard case .awaited = connection else { throw .alreadyConnected }
-    connection = .open(messages: messages)
-    state = .starting(commandID: issue(.startSession))
+    closeConnection()
+    connectionCount += 1
+    connection = .open(id: connectionCount, messages: messages)
+    sendToHost(.resume(.init(seq: lastSavedSeq)))
+    if case .waitingForHost = state {
+      state = .starting(commandID: issue(.startSession))
+    } else {
+      logger.info("Host reconnected")
+    }
+    return connectionCount
+  }
+
+  /// Whether this is the session's connection, and hasn't been replaced.
+  func isCurrent(_ connectionID: Int) -> Bool {
+    if case .open(connectionID, _) = connection { true } else { false }
   }
 
   /// Saves every new event, and acts on the ones that belong to the command in progress.
-  func receive(_ message: HostMessage) {
-    guard !hasEnded, case .event(let event) = message, event.seq > lastSeq else {
+  func receive(_ message: HostMessage, from connectionID: Int) {
+    guard isCurrent(connectionID), case .event(let event) = message, event.seq > lastSeq else {
       return logIgnoredMessage()
     }
     guard event.seq == lastSeq + 1 else {
@@ -131,7 +145,7 @@ actor HostSession: AgentSession {
     switch (state, event.event) {
     case (.starting(event.commandId), .sessionStarted):
       state = .idle
-      cancelStartLimits()
+      startLimit?.cancel()
       starting.continuation.finish()
     case (.starting(event.commandId), .error(let error)):
       end(reason: error.message)
@@ -148,27 +162,37 @@ actor HostSession: AgentSession {
     }
   }
 
-  /// Must not be called for a connection that `register` refused.
-  func connectionLost(reason: String) {
-    guard case .open = connection else { return }
-    connection = .lost
-    if case .starting = state {
-      limitStart(to: Self.exitCodeLimit) { _ in reason }
-    } else {
-      end(reason: reason)
-    }
+  /// Waits for the host to come back. Does nothing if the connection was replaced or the session has ended.
+  func connectionLost(_ connectionID: Int, reason: String) {
+    guard isCurrent(connectionID) else { return }
+    logger.warning("Lost a host's connection", metadata: ["reason": "\(reason)"])
+    connection = .lost(
+      id: connectionID,
+      limit: clock.after(Self.reconnectLimit) { await self.failReconnect(after: connectionID) }
+    )
+  }
+
+  private func failReconnect(after connectionID: Int) {
+    guard case .lost(connectionID, _) = connection else { return }
+    end(reason: "The host lost its connection and didn't reconnect within \(Self.reconnectLimit.components.seconds / 60) minutes.")
+  }
+
+  /// Ends the session over what its host sent. Does nothing if the connection was replaced.
+  func end(reason: String, from connectionID: Int) {
+    if isCurrent(connectionID) { end(reason: reason) }
   }
 
   func end(reason: String) {
     if hasEnded { return }
     let previous = state
     state = .ended(reason: reason)
-    cancelStartLimits()
+    startLimit?.cancel()
     stopHost()
     saving?.cancel()
     onEnd()
     logger.info("Session ended", metadata: ["reason": "\(reason)"])
     closeConnection()
+    connection = .closed
     starting.continuation.finish(throwing: AgentSessionError.startFailed(reason: reason))
     if case .runningTurn(_, let turn) = previous {
       turn.finish(throwing: AgentSessionError.ended(reason: reason))
@@ -177,18 +201,16 @@ actor HostSession: AgentSession {
     endWaiters = []
   }
 
-  private var hasEnded: Bool {
+  var hasEnded: Bool {
     if case .ended = state { true } else { false }
   }
 
-  private var hasLostConnection: Bool {
-    if case .lost = connection { true } else { false }
-  }
-
   private func closeConnection() {
-    guard case .open(let messages) = connection else { return }
-    connection = .closed
-    messages.finish()
+    switch connection {
+    case .open(_, let messages): messages.finish()
+    case .lost(_, let limit): limit.cancel()
+    case .awaited, .closed: break
+    }
   }
 
   /// Saves batches until none are left. Cancelling skips the wait before each batch, but still saves it.
@@ -205,7 +227,10 @@ actor HostSession: AgentSession {
         end(reason: "The daemon couldn't save the host's events.")
         break
       }
-      if let last = batch.last { sendToHost(.acknowledgement(.init(seq: last.seq))) }
+      if let last = batch.last {
+        lastSavedSeq = last.seq
+        sendToHost(.acknowledgement(.init(seq: last.seq)))
+      }
     }
     saving = nil
   }
@@ -216,9 +241,7 @@ actor HostSession: AgentSession {
     if hasEnded { return stopHost() }
     Task {
       let exit = await host.waitUntilExit()
-      // A dying host can lose its connection first, which already ends the session.
-      let isUnexpected = !hasEnded || hasLostConnection
-      logger.log(level: isUnexpected ? .warning : .info, "Host exited", metadata: ["reason": "\(exit.reason)"])
+      logger.log(level: hasEnded ? .info : .warning, "Host exited", metadata: ["reason": "\(exit.reason)"])
       end(reason: exit.reason)
     }
   }
@@ -228,20 +251,14 @@ actor HostSession: AgentSession {
     stopping = Task { await host.stop() }
   }
 
-  private func limitStart(to limit: Duration, reason: @escaping @Sendable (State) -> String) {
-    startLimits.append(clock.after(limit) { await self.failStart(reason: reason) })
-  }
-
-  private func failStart(reason: (State) -> String) {
+  private func failStart() {
+    let problem: String
     switch state {
-    case .waitingForHost, .starting: end(reason: reason(state))
-    case .idle, .runningTurn, .ended: break
+    case .waitingForHost: problem = "didn't connect"
+    case .starting: problem = "connected, but didn't start the session"
+    case .idle, .runningTurn, .ended: return
     }
-  }
-
-  private func cancelStartLimits() {
-    startLimits.forEach { $0.cancel() }
-    startLimits = []
+    end(reason: "The host \(problem) within \(Self.startLimit.components.seconds) seconds.")
   }
 
   func issue(_ command: HostCommand) -> String {
@@ -252,7 +269,7 @@ actor HostSession: AgentSession {
   }
 
   private func sendToHost(_ message: DaemonMessage) {
-    if case .open(let messages) = connection { messages.yield(message) }
+    if case .open(_, let messages) = connection { messages.yield(message) }
   }
 
   private func logIgnoredMessage() {

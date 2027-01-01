@@ -15,6 +15,8 @@ public enum HostProtocolConstants {
 public enum DaemonMessage: Codable, Hashable, Sendable {
   /// Asks the host to do something. The host answers with events that carry the same id.
   case command(Command)
+  /// The daemon's answer to `register`. The host forgets every event up to and including this `seq`, and resends the rest.
+  case resume(Resume)
   /// Every event up to and including this `seq` is saved, so the host can forget them.
   case acknowledgement(Acknowledgement)
   /// A `type` this version of the schema doesn't know, kept as its original JSON.
@@ -48,6 +50,29 @@ public enum DaemonMessage: Codable, Hashable, Sendable {
     }
   }
 
+  public struct Resume: Codable, Hashable, Sendable {
+    /// The last event the daemon has saved for the session, or 0 if none.
+    public var seq: Int
+
+    private enum CodingKeys: String, CodingKey {
+      case seq = "seq"
+    }
+
+    public init(seq: Int) {
+      self.seq = seq
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.seq = try container.decode(Int.self, forKey: .seq)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.seq, forKey: .seq)
+    }
+  }
+
   public struct Acknowledgement: Codable, Hashable, Sendable {
     public var seq: Int
 
@@ -78,6 +103,7 @@ public enum DaemonMessage: Codable, Hashable, Sendable {
     let container = try decoder.container(keyedBy: TagKey.self)
     switch try container.decode(String.self, forKey: .tag) {
     case "command": self = .command(try Command(from: decoder))
+    case "resume": self = .resume(try Resume(from: decoder))
     case "acknowledgement": self = .acknowledgement(try Acknowledgement(from: decoder))
     default: self = .unknown(try JSONValue(from: decoder))
     }
@@ -88,6 +114,10 @@ public enum DaemonMessage: Codable, Hashable, Sendable {
     case .command(let value):
       var container = encoder.container(keyedBy: TagKey.self)
       try container.encode("command", forKey: .tag)
+      try value.encode(to: encoder)
+    case .resume(let value):
+      var container = encoder.container(keyedBy: TagKey.self)
+      try container.encode("resume", forKey: .tag)
       try value.encode(to: encoder)
     case .acknowledgement(let value):
       var container = encoder.container(keyedBy: TagKey.self)

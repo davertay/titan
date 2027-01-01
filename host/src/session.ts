@@ -30,7 +30,7 @@ export type Send = (message: HostMessage) => void;
 
 /**
  * Carries out the daemon's commands with a driver, and reports each one as numbered events. It needs no connection to
- * exist or to carry on with a turn. It keeps each event until the daemon acknowledges it, but doesn't resend any yet.
+ * exist or to carry on with a turn. It keeps each event until the daemon has saved it, and resends it on a new connection.
  */
 export class Session {
   readonly id: string;
@@ -55,9 +55,14 @@ export class Session {
     this.#unacknowledged = this.#unacknowledged.filter((event) => event.seq > seq);
   }
 
-  /** Sends events to this connection from now on, instead of to any earlier one. */
-  attach(send: Send): void {
+  /**
+   * Sends every event after this `seq`, and then each new one, to this connection instead of any earlier one. The daemon
+   * has the events up to and including `seq`, so they are discarded.
+   */
+  resume(seq: number, send: Send): void {
+    this.acknowledge(seq);
     this.#send = send;
+    for (const event of this.#unacknowledged) send(event);
   }
 
   /** Does nothing if another connection has replaced this one. */

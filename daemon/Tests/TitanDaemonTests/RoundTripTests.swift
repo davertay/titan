@@ -1,5 +1,6 @@
 import ClientProtocol
 import DaemonClient
+import Dependencies
 import DependenciesTestSupport
 import Foundation
 import HostProtocol
@@ -13,6 +14,7 @@ import Testing
 @Suite(
   .dependencies {
     $0.continuousClock = ContinuousClock()
+    $0.suspendingClock = SuspendingClock()
     $0.uuid = .init { UUID() }
   },
   .timeLimit(.minutes(1))
@@ -95,6 +97,36 @@ struct RoundTripTests {
   }
 
   @Test
+  func droppedConnectionsLoseAndRepeatNothing() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = DatabaseFile(url: folder.appending(path: "daemon.sqlite"))
+    let proxy = try DroppingProxy()
+    let proxyPort = try await proxy.start()
+    let script = try HostScript(#"exec '\#(compiledHost().path)' --daemon ws://127.0.0.1:\#(proxyPort)/host "$3" "$4" "$5" "$6""#)
+    let words = (1...100).map { "word\($0) " }
+    try await withDaemon(environment: ["TITAN_HOST_EXECUTABLE": script.url.path], databaseFile: file, logger: noOpLogger) { port in
+      proxy.forward(to: port)
+      let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+      let sessionID = try await client.startSession()
+      var reply: [String] = []
+      for try await text in await client.sendPrompt(words.joined(), sessionID: sessionID) {
+        reply.append(text)
+        if [10, 30, 70].contains(reply.count) { proxy.dropConnections() }
+      }
+      #expect(reply == words)
+      #expect(proxy.acceptedConnections >= 4)
+    }
+
+    let database = try DaemonDatabase(file: file)
+    defer { try? database.close() }
+    let records = try await database.writer.read { db in try HostEventRecord.order(by: \.seq).fetchAll(db) }
+    #expect(records.map(\.seq) == Array(1...words.count + 2))
+    let events = try records.map { try JSONDecoder().decode(HostEvent.self, from: Data($0.content.utf8)) }
+    #expect(events == [.sessionStarted] + words.map { .textDelta(.init(text: $0)) } + [.turnEnd(.init(reason: .completed))])
+  }
+
+  @Test
   func killingHostFailsOnlyItsOwnSession() async throws {
     let log = LogRecorder()
     let environment = ["TITAN_HOST_EXECUTABLE": try compiledHost().path]
@@ -161,14 +193,21 @@ struct RoundTripTests {
     // Port 1 is reserved, so nothing listens on it.
     let script = try HostScript(#"exec '\#(compiledHost().path)' --daemon ws://127.0.0.1:1/host "$3" "$4" "$5" "$6""#)
     let log = LogRecorder()
+    let clock = TestClock()
     let environment = ["TITAN_HOST_EXECUTABLE": script.url.path]
-    try await withDaemon(environment: environment, logger: log.logger) { port in
-      let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
-      await #expect(throws: DaemonClientError.self) { try await client.startSession() }
-      try await log.waitFor("can't reach the daemon")
+    try await withDependencies {
+      $0.suspendingClock = clock
+    } operation: {
+      try await withDaemon(environment: environment, logger: log.logger) { port in
+        let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+        let starting = Task { try await client.startSession() }
+        try await log.waitFor("can't reach the daemon")
+        await clock.advance(by: HostSession.startLimit)
+        await #expect(throws: DaemonClientError.self) { try await starting.value }
+      }
     }
     #expect(log.text.contains(/Host stderr: .*can't reach the daemon.*"session": [0-9A-F-]{36}/))
-    #expect(log.warnings.contains { $0.contains("The host exited with code 1.") })
+    #expect(log.text.contains("The host didn't connect within 15 seconds."))
   }
 
   @Test

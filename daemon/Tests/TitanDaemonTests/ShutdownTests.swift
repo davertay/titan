@@ -7,10 +7,11 @@ import Testing
 
 @testable import TitanDaemon
 
-/// Checks that no host process outlives the daemon.
+/// Checks that no host process outlives a daemon that was asked to stop.
 @Suite(
   .dependencies {
     $0.continuousClock = ContinuousClock()
+    $0.suspendingClock = SuspendingClock()
     $0.uuid = .init { UUID() }
   },
   .timeLimit(.minutes(1))
@@ -41,15 +42,21 @@ struct ShutdownTests {
   }
 
   @Test
-  func hostsExitWhenDaemonIsKilled() async throws {
+  func hostsOutliveKilledDaemonUntilSignalled() async throws {
     let (titand, client, sessionIDs) = try await startTitandWithSessions()
     let hosts = try childProcesses(of: titand.pid)
+    defer { hosts.filter(processExists).forEach { kill($0, SIGKILL) } }
     #expect(hosts.count == sessionIDs.count)
     var reply = await client.sendPrompt(endlessPrompt, sessionID: sessionIDs[0]).makeAsyncIterator()
     #expect(try await reply.next() == "a ")
 
     titand.signal(SIGKILL)
     #expect(await titand.exitStatus() == -SIGKILL)
+    // Long enough for a host that doesn't redial to exit.
+    try await Task.sleep(for: .seconds(1))
+    #expect(hosts.allSatisfy(processExists))
+
+    hosts.forEach { kill($0, SIGTERM) }
     while hosts.contains(where: processExists) {
       try await Task.sleep(for: .milliseconds(5))
     }
@@ -120,6 +127,7 @@ struct ShutdownTests {
     let environment = ["TITAN_HOST_EXECUTABLE": script.url.path, "PATH": "/usr/bin:/bin"]
     return try await withDependencies {
       $0.continuousClock = clock
+      $0.suspendingClock = clock
     } operation: {
       try await withDaemon(environment: environment, logger: log.logger) { port in
         try await body(try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken)))

@@ -14,6 +14,7 @@ export const unsupportedVersionCloseCode = 4001;
 /** A message from the daemon to the host. */
 export type DaemonMessage =
   | DaemonMessageCommand
+  | DaemonMessageResume
   | DaemonMessageAcknowledgement
   /** A `type` this version of the schema doesn't know, kept as its original JSON. */
   | { type: "unknown"; raw: JSONValue };
@@ -24,6 +25,13 @@ export type DaemonMessageCommand = {
   /** Created by the daemon. */
   id: string;
   command: HostCommand;
+};
+
+/** The daemon's answer to `register`. The host forgets every event up to and including this `seq`, and resends the rest. */
+export type DaemonMessageResume = {
+  type: "resume";
+  /** The last event the daemon has saved for the session, or 0 if none. */
+  seq: number;
 };
 
 /** Every event up to and including this `seq` is saved, so the host can forget them. */
@@ -40,6 +48,11 @@ export function decodeDaemonMessage(json: JSONValue, path = ""): DaemonMessage {
         type: "command",
         id: coding.required(object, "id", coding.string, path),
         command: coding.required(object, "command", decodeHostCommand, path),
+      };
+    case "resume":
+      return {
+        type: "resume",
+        seq: coding.required(object, "seq", coding.integer, path),
       };
     case "acknowledgement":
       return {
@@ -58,6 +71,11 @@ export function encodeDaemonMessage(value: DaemonMessage): JSONValue {
         type: "command",
         id: value.id,
         command: encodeHostCommand(value.command),
+      };
+    case "resume":
+      return {
+        type: "resume",
+        seq: value.seq,
       };
     case "acknowledgement":
       return {

@@ -8,13 +8,16 @@ import {
   type HostMessageDiagnostic,
 } from "../src/generated/host-protocol.ts";
 
-/** Stands in for the daemon. It accepts one host and records what the host sends, keeping diagnostics apart. */
+/** Stands in for the daemon. It talks to the newest connection and records what hosts send, keeping diagnostics apart. */
 export class StubDaemon {
   /** The path and `Authorization` header of each connection attempt. */
   readonly requests: { path: string; authorization: string | null }[] = [];
 
   /** Answers connection attempts with this HTTP status instead of accepting them. */
   refuseWith: number | undefined;
+
+  /** The `seq` to answer each `register` with, or undefined to send no answer. */
+  resumeFrom: number | undefined = 0;
 
   /** The code each closed connection ended with. */
   readonly closeCodes: number[] = [];
@@ -45,6 +48,7 @@ export class StubDaemon {
         const message = decodeHostMessage(JSON.parse(data.toString()));
         if (message.type === "diagnostic") this.#diagnostics.push(message);
         else this.#received.push(message);
+        if (message.type === "register" && this.resumeFrom !== undefined) this.resume(this.resumeFrom);
         this.#wake();
       },
       close: (_, code) => {
@@ -55,6 +59,15 @@ export class StubDaemon {
 
   get url(): string {
     return `ws://127.0.0.1:${this.#server.port}/host`;
+  }
+
+  /** How many messages `next` hasn't returned yet. */
+  get receivedCount(): number {
+    return this.#received.length;
+  }
+
+  get diagnosticCount(): number {
+    return this.#diagnostics.length;
   }
 
   async next(): Promise<HostMessage> {
@@ -74,6 +87,10 @@ export class StubDaemon {
 
   send(id: string, command: HostCommand): void {
     this.sendRaw(JSON.stringify(encodeDaemonMessage({ type: "command", id, command })));
+  }
+
+  resume(seq: number): void {
+    this.sendRaw(JSON.stringify(encodeDaemonMessage({ type: "resume", seq })));
   }
 
   acknowledge(seq: number): void {

@@ -67,7 +67,7 @@ extension DaemonMessage {
   var hasUnknown: Bool {
     switch self {
     case .command(let message): message.command.hasUnknown
-    case .acknowledgement: false
+    case .resume, .acknowledgement: false
     case .unknown: true
     }
   }
