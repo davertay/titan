@@ -48,7 +48,7 @@ final class NewWorkflowModel {
 
   var shouldConfirmClose: Bool { draft.summary != nil || !draft.attachments.isEmpty }
 
-  var labelsTitle: String { draft.labels.isEmpty ? "None" : draft.labels.sorted(using: .localizedStandard).joined(separator: ", ") }
+  var chosenLabels: [String] { draft.labels.sorted(using: .localizedStandard) }
 
   var matchingLabels: [String] {
     let all = Set(savedLabels).union(draft.labels).sorted(using: .localizedStandard)

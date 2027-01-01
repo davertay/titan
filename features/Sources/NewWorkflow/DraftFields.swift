@@ -90,48 +90,95 @@ struct LabelsField: View {
   var model: NewWorkflowModel
 
   var body: some View {
-    Button {
-      model.labelsButtonTapped()
-    } label: {
-      HStack {
-        Text(model.labelsTitle)
-          .lineLimit(1)
-        Image(systemName: "chevron.down")
-          .font(.system(size: 10, weight: .semibold))
+    HStack(spacing: 8) {
+      Button {
+        model.labelsButtonTapped()
+      } label: {
+        HStack {
+          Text("Choose")
+          Image(systemName: "chevron.down")
+            .font(.system(size: 10, weight: .semibold))
+        }
       }
+      .fixedSize()
+      .accessibilityLabel("Choose labels")
+      .popover(isPresented: $model.isShowingLabels, arrowEdge: .bottom) {
+        LabelPickerView(model: model)
+      }
+      // Wrapping would move the popover while the user is clicking in it.
+      ScrollView(.horizontal) {
+        HStack(spacing: 5) {
+          ForEach(model.chosenLabels, id: \.self) { ChipView(text: $0) }
+        }
+      }
+      .scrollIndicators(.never)
     }
-    .accessibilityLabel("Labels")
-    .accessibilityValue(model.labelsTitle)
-    .popover(isPresented: $model.isShowingLabels, arrowEdge: .bottom) {
-      VStack(alignment: .leading, spacing: 8) {
-        TextField("Find or add a label", text: $model.labelSearch)
-          .textFieldStyle(.roundedBorder)
-          .onSubmit { model.labelSearchSubmitted() }
-        ScrollView {
-          VStack(alignment: .leading, spacing: 6) {
-            ForEach(model.matchingLabels, id: \.self) { label in
-              Toggle(
-                label,
-                isOn: Binding {
-                  model.draft.labels.contains(label)
-                } set: { _ in
-                  model.labelTapped(label)
-                }
-              )
+  }
+}
+
+private struct LabelPickerView: View {
+  @Bindable
+  var model: NewWorkflowModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      TextField("Find or add a label", text: $model.labelSearch)
+        .textFieldStyle(.roundedBorder)
+        .onSubmit { model.labelSearchSubmitted() }
+      ScrollView {
+        VStack(spacing: 0) {
+          ForEach(model.matchingLabels, id: \.self) { label in
+            let isChosen = model.draft.labels.contains(label)
+            LabelRowView(title: label, systemImage: isChosen ? "checkmark" : nil) {
+              model.labelTapped(label)
             }
-            if let newLabel = model.newLabel {
-              Button("Add “\(newLabel)”", systemImage: "plus") {
-                model.labelSearchSubmitted()
-              }
-              .buttonStyle(.plain)
+            .accessibilityAddTraits(isChosen ? .isSelected : [])
+          }
+          if let newLabel = model.newLabel {
+            LabelRowView(title: "Add “\(newLabel)”", systemImage: "plus") {
+              model.labelSearchSubmitted()
             }
           }
-          .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(height: 200)
       }
-      .padding(12)
-      .frame(width: 240)
+      .frame(height: 200)
     }
+    .padding(12)
+    .frame(width: 240)
+    .foregroundStyle(Palette.ink)
+  }
+}
+
+private struct LabelRowView: View {
+  let title: String
+  let systemImage: String?
+  let onTapped: () -> Void
+
+  @State
+  private var isHovered = false
+
+  private let shape = RoundedRectangle(cornerRadius: 6, style: .circular)
+
+  var body: some View {
+    Button(action: onTapped) {
+      HStack(spacing: 6) {
+        Image(systemName: systemImage ?? "checkmark")
+          .font(.system(size: 11, weight: .semibold))
+          .foregroundStyle(Palette.needsYou)
+          .opacity(systemImage == nil ? 0 : 1)
+          .frame(width: 16)
+          .accessibilityHidden(true)
+        Text(title)
+          .lineLimit(1)
+        Spacer(minLength: 0)
+      }
+      .font(.system(size: 13))
+      .padding(.horizontal, 6)
+      .frame(height: 26)
+      .background(isHovered ? Palette.chip : .clear, in: shape)
+      .contentShape(shape)
+    }
+    .buttonStyle(.plain)
+    .onHover { isHovered = $0 }
   }
 }

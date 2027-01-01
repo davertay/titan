@@ -93,7 +93,11 @@ struct NewWorkflowModelTests {
     #expect(model.newLabel == nil)
     #expect(model.matchingLabels == ["sync"])
     model.labelTapped("sync")
-    #expect(model.labelsTitle == "None")
+    #expect(model.chosenLabels.isEmpty)
+
+    model.labelTapped("sync")
+    model.labelTapped("Billing")
+    #expect(model.chosenLabels == ["Billing", "sync"])
   }
 
   @Test
