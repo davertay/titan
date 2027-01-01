@@ -11,12 +11,8 @@ struct NewWorkflowView: View {
   @State
   private var isIconHovered = false
 
-  @Environment(\.openWindow)
-  private var openWindow
   @Environment(\.dismiss)
   private var dismiss
-  @Environment(\.dismissWindow)
-  private var dismissWindow
 
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
@@ -106,9 +102,13 @@ struct NewWorkflowView: View {
       }
       FieldView("Start from") {
         Picker("Start from", selection: $model.draft.baseBranch) {
-          ForEach(WorkflowDraft.placeholderBranches, id: \.self) { Text($0) }
+          if model.options.branches.isEmpty {
+            Text("Not available yet").tag(String?.none)
+          }
+          ForEach(model.options.branches, id: \.self) { Text($0).tag(String?.some($0)) }
         }
         .labelsHidden()
+        .disabled(model.options.branches.isEmpty)
       }
     }
   }
@@ -139,17 +139,11 @@ struct NewWorkflowView: View {
       Button("Cancel") { dismiss() }
         .keyboardShortcut(.cancelAction)
       Button("Start Design") {
-        model.startButtonTapped {
-          openWindow(value: $0)
-        } dismiss: {
-          // Without this, the discard dialog silently keeps the window open.
-          withTransaction(\.dismissBehavior, .destructive) { dismissWindow() }
-        }
+        model.startButtonTapped()
       }
       .buttonStyle(.borderedProminent)
       .tint(Palette.needsYou)
       .keyboardShortcut(.return, modifiers: .command)
-      .disabled(!model.canStart)
     }
     .controlSize(.large)
   }
@@ -165,7 +159,17 @@ struct NewWorkflowView: View {
       try $0.bootstrapDatabase()
       try $0.seedDatabaseForPreviews()
     } operation: {
-      NewWorkflowModel(data: NewWorkflowWindowData(id: UUID(1), kind: .feature))
+      NewWorkflowModel(data: NewWorkflowWindowData(id: UUID(1), kind: .feature), options: .preview)
+    }
+    NewWorkflowView(model: model)
+  }
+
+  #Preview("As launched") {
+    let model = try! withDependencies {
+      try $0.bootstrapDatabase()
+      try $0.seedDatabaseForPreviews()
+    } operation: {
+      NewWorkflowModel(data: NewWorkflowWindowData(id: UUID(1)))
     }
     NewWorkflowView(model: model)
   }

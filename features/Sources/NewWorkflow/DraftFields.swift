@@ -63,23 +63,26 @@ struct AgentField: View {
   var model: NewWorkflowModel
 
   var body: some View {
-    Menu(model.draft.agent.title) {
+    Menu(title) {
       Picker("Model", selection: $model.draft.agent.model) {
-        ForEach(AgentSettings.placeholderModels, id: \.self) { Text($0) }
+        ForEach(model.options.models, id: \.self) { Text($0).tag(String?.some($0)) }
       }
       Picker("Effort", selection: $model.draft.agent.effort) {
-        ForEach(AgentSettings.Effort.allCases, id: \.self) { Text($0.rawValue) }
+        ForEach(model.options.efforts, id: \.self) { Text($0).tag(String?.some($0)) }
       }
       Divider()
       Button("Use the Default") {
         model.resetAgentTapped()
       }
-      .disabled(model.draft.agent == AgentSettings())
+      .disabled(model.draft.agent == model.options.defaultAgent)
     }
     .pickerStyle(.inline)
+    .disabled(model.options.models.isEmpty && model.options.efforts.isEmpty)
     .accessibilityLabel("Model and effort")
-    .accessibilityValue(model.draft.agent.title)
+    .accessibilityValue(title)
   }
+
+  private var title: String { model.draft.agent.title ?? "Not available yet" }
 }
 
 struct LabelsField: View {

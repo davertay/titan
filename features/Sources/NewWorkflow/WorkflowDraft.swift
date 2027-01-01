@@ -8,7 +8,7 @@ struct WorkflowDraft: Equatable, Sendable {
   var kind: Workflow.Kind?
   var attachments: [URL] = []
   var repoID: Repo.ID?
-  var baseBranch = Self.placeholderBranches[0]
+  var baseBranch: String?
   var labels: Set<String> = []
   var agent = AgentSettings()
 
@@ -20,23 +20,31 @@ struct WorkflowDraft: Equatable, Sendable {
   }
 }
 
-// Stand-ins until the real values can be loaded.
-extension WorkflowDraft {
-  static let placeholderBranches = ["main", "origin/main"]
-}
-
 struct AgentSettings: Equatable, Sendable {
-  enum Effort: String, CaseIterable, Sendable {
-    case low = "Low"
-    case medium = "Medium"
-    case high = "High"
-    case max = "Max"
+  var model: String?
+  var effort: String?
+
+  var title: String? {
+    let parts = [model, effort].compactMap(\.self)
+    return parts.isEmpty ? nil : parts.joined(separator: ", ")
   }
-
-  static let placeholderModels = ["Opus 5.6", "Fable 5.2", "Sonnet 5.6", "Haiku 5.5"]
-
-  var model = Self.placeholderModels[0]
-  var effort = Effort.high
-
-  var title: String { "\(model), \(effort.rawValue)" }
 }
+
+/// What the user can choose from. A field with no options is disabled.
+struct DraftOptions: Equatable, Sendable {
+  var branches: [String] = []
+  var models: [String] = []
+  var efforts: [String] = []
+
+  var defaultAgent: AgentSettings { AgentSettings(model: models.first, effort: efforts.first) }
+}
+
+#if DEBUG
+  extension DraftOptions {
+    static let preview = DraftOptions(
+      branches: ["main", "origin/main"],
+      models: ["Opus 5.6", "Fable 5.2", "Sonnet 5.6", "Haiku 5.5"],
+      efforts: ["Low", "Medium", "High", "Max"]
+    )
+  }
+#endif
