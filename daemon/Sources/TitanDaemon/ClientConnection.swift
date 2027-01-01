@@ -3,12 +3,9 @@ import DaemonStore
 import Foundation
 import HummingbirdWebSocket
 import Logging
-import ServiceLifecycle
 
 /// Serves the requests that arrive on one client's WebSocket.
 struct ClientConnection: Sendable {
-  typealias Send = ClientRequestHandler.Send
-
   let handler: ClientRequestHandler
   let requests: UnansweredRequests
   let eventLog: EventLog
@@ -17,17 +14,14 @@ struct ClientConnection: Sendable {
 
   /// Handles requests side by side, so that a long turn or a subscription doesn't hold up the others.
   func serve(_ inbound: WebSocketInboundStream, _ outbound: WebSocketOutboundWriter) async throws {
-    let send: Send = { reply in
-      let data = try JSONEncoder().encode(reply)
-      try await outbound.write(.text(String(decoding: data, as: UTF8.self)))
-    }
+    let send = Self.sender(to: outbound)
     try await withThrowingDiscardingTaskGroup { group in
       func answer(_ finalMessage: @escaping @Sendable () async throws -> ClientReply) {
         // Sending fails only once the connection is ending, which also ends the loop.
         group.addTask { await requests.answer { try? await send(finalMessage()) } }
       }
 
-      var subscriptions: [String: Task<Void, Never>] = [:]
+      var subscriptions = ClientSubscriptions(eventLog: eventLog, logger: logger, send: send)
       for try await message in inbound.messages(maxSize: maxMessageSize) {
         let request: ClientRequest
         do throws(InvalidMessage) {
@@ -42,22 +36,12 @@ struct ClientConnection: Sendable {
           answer { handler.reply(to: query) }
         case .command(let command):
           answer { try await handler.reply(to: command, send: send) }
-        case .subscribe(let request):
-          guard subscriptions[request.id] == nil else {
-            answer { .error(.init(id: request.id, code: .invalid, message: "This connection already has a subscription with this ID.")) }
-            continue
+        case .subscribe(let subscribe):
+          if !subscriptions.start(subscribe, in: &group) {
+            answer { .error(.init(id: subscribe.id, code: .invalid, message: "This connection already has a subscription with this ID.")) }
           }
-          let subscription = Task { await follow(request, send: send) }
-          subscriptions[request.id] = subscription
-          group.addTask {
-            await withTaskCancellationOrGracefulShutdownHandler {
-              await subscription.value
-            } onCancelOrGracefulShutdown: {
-              subscription.cancel()
-            }
-          }
-        case .unsubscribe(let request):
-          subscriptions.removeValue(forKey: request.id)?.cancel()
+        case .unsubscribe(let unsubscribe):
+          subscriptions.cancel(id: unsubscribe.id)
         case .unknown(let type, let id):
           answer { .error(.init(id: id, code: .unsupported, message: "This daemon doesn't know the message type \"\(type)\".")) }
         }
@@ -66,19 +50,10 @@ struct ClientConnection: Sendable {
     }
   }
 
-  private func follow(_ request: ClientRequest.Subscribe, send: Send) async {
-    do {
-      try await eventLog.follow(from: request.position) { start in
-        try await send(.subscribed(.init(id: request.id, start: start)))
-      } onEvent: { event in
-        try await send(.event(.init(id: request.id, event: event)))
-      }
-    } catch let error as EventLogError {
-      logger.error("A subscription failed", metadata: ["reason": "\(error.localizedDescription)"])
-      let message = "The daemon can't read its event log. The daemon's own log has the reason."
-      try? await send(.error(.init(id: request.id, code: .subscriptionFailed, message: message)))
-    } catch {
-      // The subscription was cancelled, or sending failed because the connection is ending.
+  private static func sender(to outbound: WebSocketOutboundWriter) -> ClientRequestHandler.Send {
+    { reply in
+      let data = try JSONEncoder().encode(reply)
+      try await outbound.write(.text(String(decoding: data, as: UTF8.self)))
     }
   }
 
