@@ -48,14 +48,10 @@ final class DaemonDatabaseTests {
   @Test
   func databaseFromBeforeSharedTablesGainsThemAndKeepsData() throws {
     let event = EventRecord(sequence: 1, name: "note.added", payload: "{}", createdAt: now)
-    try file.createIfMissing()
-    let old = try DatabasePool(path: file.path)
-    try DatabaseMigrator.daemon.migrate(old, upTo: "Create 'commandResults' table")
-    try old.write { db in
+    try createOldDatabase(upTo: "Create 'commandResults' table", withSharedTables: false) { db in
       #expect(try !db.tableExists("repos"))
       try EventRecord.insert { event }.execute(db)
     }
-    try old.close()
 
     let database = try DaemonDatabase(file: file)
     try expectSharedTables(in: database)
@@ -64,14 +60,9 @@ final class DaemonDatabaseTests {
 
   @Test
   func databaseFromBeforeEventNumbersKeepsCommandResults() throws {
-    try file.createIfMissing()
-    let old = try DatabasePool(path: file.path)
-    try DatabaseMigrator.daemon.migrate(old, upTo: "Create 'commandResults' table")
-    var shared = DatabaseMigrator()
-    shared.registerSharedMigrations()
-    try shared.migrate(old)
-    try old.write { try $0.execute(sql: "INSERT INTO commandResults VALUES ('a', 'note.add', 'hash', '{}', '2009-02-13 23:31:30.000')") }
-    try old.close()
+    try createOldDatabase(upTo: "Create 'commandResults' table", withSharedTables: true) {
+      try $0.execute(sql: "INSERT INTO commandResults VALUES ('a', 'note.add', 'hash', '{}', '2009-02-13 23:31:30.000')")
+    }
 
     let database = try DaemonDatabase(file: file)
     expectNoDifference(
@@ -100,14 +91,9 @@ final class DaemonDatabaseTests {
   @Test
   func databaseFromBeforeLogIDsGainsOneAndKeepsEvents() throws {
     let event = EventRecord(sequence: 1, name: "note.added", payload: "{}", createdAt: now)
-    try file.createIfMissing()
-    let old = try DatabasePool(path: file.path)
-    try DatabaseMigrator.daemon.migrate(old, upTo: "Add 'lastEvent' to 'commandResults'")
-    var shared = DatabaseMigrator()
-    shared.registerSharedMigrations()
-    try shared.migrate(old)
-    try old.write { try EventRecord.insert { event }.execute($0) }
-    try old.close()
+    try createOldDatabase(upTo: "Add 'lastEvent' to 'commandResults'", withSharedTables: true) {
+      try EventRecord.insert { event }.execute($0)
+    }
 
     let database = try DaemonDatabase(file: file)
     #expect(try database.writer.read { try LogIdentity.fetchCount($0) } == 1)
@@ -164,11 +150,22 @@ final class DaemonDatabaseTests {
     #expect(error?.localizedDescription.contains(file.path) == true)
   }
 
+  private func createOldDatabase(
+    upTo lastMigration: String,
+    withSharedTables: Bool,
+    addRows: (Database) throws -> Void
+  ) throws {
+    try file.createIfMissing()
+    let old = try DatabasePool(path: file.path)
+    try DatabaseMigrator.daemon.migrate(old, upTo: lastMigration)
+    if withSharedTables { try sharedMigrator.migrate(old) }
+    try old.write(addRows)
+    try old.close()
+  }
+
   private func expectSharedTables(in database: DaemonDatabase, sourceLocation: SourceLocation = #_sourceLocation) throws {
-    var migrator = DatabaseMigrator()
-    migrator.registerSharedMigrations()
     let shared = try DatabaseQueue()
-    try migrator.migrate(shared)
+    try sharedMigrator.migrate(shared)
     let expected = try shared.read(tableDefinitions)
     #expect(!expected.isEmpty, sourceLocation: sourceLocation)
     #expect(try database.writer.read(tableDefinitions).isSuperset(of: expected), sourceLocation: sourceLocation)
@@ -176,6 +173,12 @@ final class DaemonDatabaseTests {
 
   private func tableDefinitions(_ db: Database) throws -> Set<String> {
     try Set(String.fetchAll(db, sql: "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL"))
+  }
+
+  private var sharedMigrator: DatabaseMigrator {
+    var migrator = DatabaseMigrator()
+    migrator.registerSharedMigrations()
+    return migrator
   }
 
   private var notesMigrator: DatabaseMigrator {
