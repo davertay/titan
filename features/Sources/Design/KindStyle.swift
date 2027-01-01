@@ -1,9 +1,8 @@
-import Design
 import SwiftUI
 import WorkflowDatabase
 
 extension Workflow.Kind {
-  var title: String {
+  public var title: String {
     switch self {
     case .bug: "bug"
     case .feature: "feature"
@@ -12,7 +11,7 @@ extension Workflow.Kind {
     }
   }
 
-  var color: Color {
+  public var color: Color {
     switch self {
     case .bug: Palette.bug
     case .feature: Palette.feature
@@ -21,7 +20,7 @@ extension Workflow.Kind {
     }
   }
 
-  var chipColor: Color {
+  public var chipColor: Color {
     switch self {
     case .bug: Palette.bugChip
     case .feature: Palette.featureChip

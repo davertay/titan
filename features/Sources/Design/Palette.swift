@@ -55,3 +55,75 @@ extension NSColor {
     )
   }
 }
+
+#if DEBUG
+  private struct PaletteSwatches: View {
+    private let groups: [(String, [(String, Color)])] = [
+      (
+        "Surfaces",
+        [
+          ("background", Palette.background), ("panel", Palette.panel), ("ink", Palette.ink),
+          ("mute", Palette.mute), ("line", Palette.line), ("chip", Palette.chip),
+        ]
+      ),
+      (
+        "Status",
+        [
+          ("needsYou", Palette.needsYou), ("running", Palette.running), ("inReview", Palette.inReview),
+          ("done", Palette.done), ("parked", Palette.parked),
+        ]
+      ),
+      (
+        "Text",
+        [("link", Palette.link), ("linkHover", Palette.linkHover), ("negative", Palette.negative)]
+      ),
+      (
+        "Kinds",
+        [
+          ("bug", Palette.bug), ("bugChip", Palette.bugChip),
+          ("feature", Palette.feature), ("featureChip", Palette.featureChip),
+          ("prototype", Palette.prototype), ("prototypeChip", Palette.prototypeChip),
+          ("investigation", Palette.investigation), ("investigationChip", Palette.investigationChip),
+        ]
+      ),
+    ]
+
+    var body: some View {
+      VStack(alignment: .leading, spacing: 16) {
+        ForEach(groups, id: \.0) { title, colors in
+          VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+              .font(.headline)
+              .foregroundStyle(Palette.ink)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), alignment: .leading)], spacing: 10) {
+              ForEach(colors, id: \.0) { name, color in
+                VStack(alignment: .leading, spacing: 4) {
+                  RoundedRectangle(cornerRadius: 6)
+                    .fill(color)
+                    .strokeBorder(Palette.line)
+                    .frame(height: 40)
+                  Text(name)
+                    .font(.caption)
+                    .foregroundStyle(Palette.mute)
+                }
+              }
+            }
+          }
+        }
+      }
+      .padding()
+      .frame(width: 520)
+      .background(Palette.background)
+    }
+  }
+
+  #Preview("Light") {
+    PaletteSwatches()
+      .environment(\.colorScheme, .light)
+  }
+
+  #Preview("Dark") {
+    PaletteSwatches()
+      .environment(\.colorScheme, .dark)
+  }
+#endif

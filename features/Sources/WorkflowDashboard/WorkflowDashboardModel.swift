@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import Observation
 import SQLiteData
+import WindowData
 import WorkflowCard
 import WorkflowDatabase
 
@@ -12,6 +13,9 @@ public final class WorkflowDashboardModel {
   var searchText = ""
   var grouping = WorkflowGrouping.flat
 
+  @ObservationIgnored
+  @Dependency(\.uuid)
+  private var uuid
   @ObservationIgnored
   @Fetch(WorkflowRowsRequest())
   private var rows: [WorkflowRow] = []
@@ -32,7 +36,9 @@ public final class WorkflowDashboardModel {
 
   func filterButtonTapped() {}
 
-  func newWorkflowButtonTapped() {}
+  func newWorkflowButtonTapped(kind: Workflow.Kind? = nil, openWindow: (NewWorkflowWindowData) -> Void) {
+    openWindow(NewWorkflowWindowData(id: uuid(), kind: kind))
+  }
 
   func sectionChevronTapped(_ status: Workflow.Status.Name) {}
 

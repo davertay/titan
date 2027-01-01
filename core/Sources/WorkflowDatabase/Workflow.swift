@@ -64,7 +64,7 @@ public struct Workflow: Equatable, Identifiable, Sendable {
 }
 
 extension Workflow {
-  public enum Kind: String, CaseIterable, QueryBindable, Sendable {
+  public enum Kind: String, CaseIterable, Codable, QueryBindable, Sendable {
     case bug = "bug"
     case feature = "feature"
     case prototype = "prototype"

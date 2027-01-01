@@ -1,13 +1,24 @@
-import Design
 import SwiftUI
 
-struct ChipView: View {
-  let text: String
-  var weight = Font.Weight.regular
-  var color = Palette.ink
-  var background = Palette.chip
+public struct ChipView: View {
+  private let text: String
+  private let weight: Font.Weight
+  private let color: Color
+  private let background: Color
 
-  var body: some View {
+  public init(
+    text: String,
+    weight: Font.Weight = .regular,
+    color: Color = Palette.ink,
+    background: Color = Palette.chip
+  ) {
+    self.text = text
+    self.weight = weight
+    self.color = color
+    self.background = background
+  }
+
+  public var body: some View {
     Text(text)
       .font(.system(size: 12.5, weight: weight))
       .lineLimit(1)

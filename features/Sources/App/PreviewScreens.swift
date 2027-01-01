@@ -1,4 +1,5 @@
 #if DEBUG
+  import Design
   import PreviewHarness
   import WorkflowCard
   import WorkflowDatabase
@@ -15,6 +16,9 @@
       },
       PreviewScreen("cards") {
         WorkflowCardVariantsView()
+      },
+      PreviewScreen("emoji") {
+        EmojiSetView()
       },
     ]
   }
