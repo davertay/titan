@@ -7,6 +7,7 @@ extension DatabaseMigrator {
     migrator.registerMigration("Create 'events' table", migrate: createTableEvents(_:))
     migrator.registerMigration("Create 'commandResults' table", migrate: createTableCommandResults(_:))
     migrator.registerMigration("Create 'hostEvents' table", migrate: createTableHostEvents(_:))
+    migrator.registerMigration("Create 'hostCommands' table", migrate: createTableHostCommands(_:))
     return migrator
   }
 }
@@ -50,6 +51,21 @@ private func createTableHostEvents(_ db: Database) throws {
       "commandID" TEXT NOT NULL,
       "content" TEXT NOT NULL,
       PRIMARY KEY ("sessionID", "seq")
+    ) STRICT
+    """
+  )
+  .execute(db)
+}
+
+private func createTableHostCommands(_ db: Database) throws {
+  try #sql(
+    """
+    CREATE TABLE "hostCommands" (
+      "position" INTEGER PRIMARY KEY AUTOINCREMENT,
+      "sessionID" TEXT NOT NULL,
+      "commandID" TEXT NOT NULL,
+      "content" TEXT NOT NULL,
+      UNIQUE ("sessionID", "commandID")
     ) STRICT
     """
   )

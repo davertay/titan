@@ -1,3 +1,4 @@
+import Dependencies
 import HostProtocol
 import Logging
 
@@ -28,8 +29,10 @@ actor HostSession: AgentSession {
   }
 
   nonisolated let id: String
-  private let events: any HostEventSaving
+  private let store: any HostMessageSaving
   private let clock: any Clock<Duration>
+  /// Makes command IDs. A counter would repeat IDs after the daemon restarts, and the host would ignore those commands.
+  private let uuid: UUIDGenerator
   /// Carries the session ID.
   nonisolated let logger: Logger
   private let onEnd: @Sendable () -> Void
@@ -37,7 +40,8 @@ actor HostSession: AgentSession {
   private var state = State.waitingForHost
   private var connection = Connection.awaited
   private var connectionCount = 0
-  private var commandCount = 0
+  /// Saved commands without a saved final event, oldest first. A reconnected host gets them all again.
+  private var unfinishedCommands: [DaemonMessage.Command] = []
   /// The `seq` of the newest event received, whether or not it is saved yet.
   private var lastSeq = 0
   private var lastSavedSeq = 0
@@ -53,10 +57,18 @@ actor HostSession: AgentSession {
   /// - Parameters:
   ///   - clock: Must not count time asleep, or a host that was away when the Mac went to sleep has no time to return.
   ///   - onEnd: Called once, before anyone waiting on the session learns that it ended.
-  init(id: String, events: any HostEventSaving, clock: any Clock<Duration>, logger: Logger, onEnd: @escaping @Sendable () -> Void) {
+  init(
+    id: String,
+    store: any HostMessageSaving,
+    clock: any Clock<Duration>,
+    uuid: UUIDGenerator,
+    logger: Logger,
+    onEnd: @escaping @Sendable () -> Void
+  ) {
     self.id = id
-    self.events = events
+    self.store = store
     self.clock = clock
+    self.uuid = uuid
     var logger = logger
     logger[metadataKey: "session"] = "\(id)"
     self.logger = logger
@@ -76,15 +88,17 @@ actor HostSession: AgentSession {
     try Task.checkCancellation()
   }
 
-  /// Also refuses a prompt as busy while the host is away.
-  func send(_ prompt: String) throws -> AsyncThrowingStream<AgentEvent, any Error> {
+  /// If the host is away, the prompt goes out when it returns.
+  func send(_ prompt: String) async throws -> AsyncThrowingStream<AgentEvent, any Error> {
     switch state {
-    case .idle: guard case .open = connection else { throw AgentSessionError.busy }
+    case .idle: break
     case .waitingForHost, .starting, .runningTurn: throw AgentSessionError.busy
     case .ended(let reason): throw AgentSessionError.ended(reason: reason)
     }
     let (events, continuation) = AsyncThrowingStream<AgentEvent, any Error>.makeStream()
-    state = .runningTurn(commandID: issue(.sendPrompt(.init(text: prompt))), continuation)
+    let command = DaemonMessage.Command(id: uuid().uuidString, command: .sendPrompt(.init(text: prompt)))
+    state = .runningTurn(commandID: command.id, continuation)
+    await issue(command)
     return events
   }
 
@@ -100,7 +114,7 @@ actor HostSession: AgentSession {
 
   /// Makes the caller's connection the session's only one, replacing any earlier one. `messages` finishes when the connection
   /// is replaced or the session ends. Returns an ID for the connection. A refusal leaves a session that has had a host as it is.
-  func register(_ registration: HostMessage.Register, messages: AsyncStream<DaemonMessage>.Continuation) throws(HostRefusal) -> Int {
+  func register(_ registration: HostMessage.Register, messages: AsyncStream<DaemonMessage>.Continuation) async throws(HostRefusal) -> Int {
     guard registration.protocolVersion == HostProtocolConstants.protocolVersion else {
       let refusal = HostRefusal.unsupportedVersion(registration.protocolVersion)
       if case .waitingForHost = state { end(reason: refusal.reason) }
@@ -110,14 +124,18 @@ actor HostSession: AgentSession {
     if hasEnded { throw .sessionEnded }
     closeConnection()
     connectionCount += 1
-    connection = .open(id: connectionCount, messages: messages)
+    let connectionID = connectionCount
+    connection = .open(id: connectionID, messages: messages)
     sendToHost(.resume(.init(seq: lastSavedSeq)))
     if case .waitingForHost = state {
-      state = .starting(commandID: issue(.startSession))
+      let command = DaemonMessage.Command(id: uuid().uuidString, command: .startSession)
+      state = .starting(commandID: command.id)
+      await issue(command)
     } else {
       logger.info("Host reconnected")
+      for command in unfinishedCommands { sendToHost(.command(command)) }
     }
-    return connectionCount
+    return connectionID
   }
 
   /// Whether this is the session's connection, and hasn't been replaced.
@@ -220,13 +238,15 @@ actor HostSession: AgentSession {
       let batch = unsavedEvents
       unsavedEvents = []
       do {
-        try await events.save(batch, sessionID: id)
+        try await store.save(batch, sessionID: id)
       } catch {
         logger.error("Can't save a host's events", metadata: ["reason": "\(error.localizedDescription)"])
         unsavedEvents = []
         end(reason: "The daemon couldn't save the host's events.")
         break
       }
+      let finished = Set(batch.filter(\.event.isFinal).map(\.commandId))
+      unfinishedCommands.removeAll { finished.contains($0.id) }
       if let last = batch.last {
         lastSavedSeq = last.seq
         sendToHost(.acknowledgement(.init(seq: last.seq)))
@@ -261,11 +281,16 @@ actor HostSession: AgentSession {
     end(reason: "The host \(problem) within \(Self.startLimit.components.seconds) seconds.")
   }
 
-  func issue(_ command: HostCommand) -> String {
-    commandCount += 1
-    let commandID = "c\(commandCount)"
-    sendToHost(.command(.init(id: commandID, command: command)))
-    return commandID
+  /// Saves the command, then sends it. A command that can't be sent yet goes out when the host registers again.
+  func issue(_ command: DaemonMessage.Command) async {
+    do {
+      try await store.save(command, sessionID: id)
+    } catch {
+      logger.error("Can't save a command for a host", metadata: ["reason": "\(error.localizedDescription)"])
+      return end(reason: "The daemon couldn't save a command for the host.")
+    }
+    unfinishedCommands.append(command)
+    sendToHost(.command(command))
   }
 
   private func sendToHost(_ message: DaemonMessage) {

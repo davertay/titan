@@ -19,12 +19,15 @@ protocol HostTokenStoring: Sendable {
   func session(for token: HostToken) -> HostSession?
 }
 
-protocol HostEventSaving: Sendable {
-  /// Returns once all of the events are committed. If this throws, none are saved. Cancelling the calling task doesn't stop it.
+/// Cancelling the calling task stops neither kind of save.
+protocol HostMessageSaving: Sendable {
+  /// Returns once the command is committed. It stays saved until its final event is.
+  func save(_ command: DaemonMessage.Command, sessionID: String) async throws
+  /// Returns once all of the events are committed. If this throws, none are saved.
   func save(_ events: [HostMessage.Event], sessionID: String) async throws
 }
 
-extension HostEventStore: HostEventSaving {}
+extension HostMessageStore: HostMessageSaving {}
 
 /// Each `opened` must be followed by one `closed`.
 protocol ConnectionCounting: Sendable {

@@ -211,7 +211,7 @@ struct HostSessionTests {
       try await hosts.waitForNoConnections()
       await #expect(throws: AgentSessionError.busy) { try await session.send("again") }
 
-      let reconnected = try hosts.reconnect(to: session, lastSeq: 2)
+      let reconnected = try hosts.reconnect(to: session, after: host)
       try await reconnected.register(sessionID: session.id)
       #expect(try await reconnected.nextResume() <= 2)
       try await reconnected.send(.textDelta(.init(text: "two")), answering: command)
@@ -235,7 +235,7 @@ struct HostSessionTests {
       host.close()
       try await hosts.waitForNoConnections()
 
-      let reconnected = TestHost(port: hosts.port, token: credentials.token)
+      let reconnected = TestHost(port: hosts.port, token: credentials.token, after: host)
       try await reconnected.register(sessionID: credentials.sessionID)
       try await reconnected.send(.sessionStarted, answering: start)
       let session = try await starting.value
@@ -245,12 +245,71 @@ struct HostSessionTests {
   }
 
   @Test
-  func promptIsRefusedAsBusyWhileIdleHostIsAway() async throws {
+  func startCommandLostInDropIsSentAgain() async throws {
+    try await withHosts { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      let host = TestHost(port: hosts.port, token: credentials.token)
+      try await host.register(sessionID: credentials.sessionID)
+      _ = try await host.nextResume()
+      host.close()
+      try await hosts.waitForNoConnections()
+
+      try await TestHost(port: hosts.port, token: credentials.token, after: host).start(sessionID: credentials.sessionID)
+      _ = try await starting.value
+    }
+  }
+
+  @Test
+  func promptLostInDropIsSentAgain() async throws {
+    try await withHosts { hosts in
+      let (session, host) = try await hosts.startSession()
+      let events = try await session.send("hi")
+      host.close()
+      try await hosts.waitForNoConnections()
+
+      let reconnected = try hosts.reconnect(to: session, after: host)
+      try await reconnected.register(sessionID: session.id)
+      let (text, command) = try await reconnected.nextPrompt()
+      #expect(text == "hi")
+      try await reconnected.send(.textDelta(.init(text: "hello")), answering: command)
+      try await reconnected.send(.turnEnd(.init(reason: .completed)), answering: command)
+      #expect(try await Self.collect(events) == [.text("hello")])
+    }
+  }
+
+  @Test
+  func promptWhileIdleHostIsAwayRunsOnReconnect() async throws {
     try await withHosts { hosts in
       let (session, host) = try await hosts.startSession()
       host.close()
       try await hosts.waitForNoConnections()
-      await #expect(throws: AgentSessionError.busy) { try await session.send("hi") }
+      let events = try await session.send("hi")
+      await #expect(throws: AgentSessionError.busy) { try await session.send("again") }
+
+      let reconnected = try hosts.reconnect(to: session, after: host)
+      try await reconnected.register(sessionID: session.id)
+      let (text, command) = try await reconnected.nextPrompt()
+      #expect(text == "hi")
+      try await reconnected.send(.textDelta(.init(text: "hello")), answering: command)
+      try await reconnected.send(.turnEnd(.init(reason: .completed)), answering: command)
+      #expect(try await Self.collect(events) == [.text("hello")])
+    }
+  }
+
+  @Test
+  func promptWhileHostIsAwayFailsIfItNeverReturns() async throws {
+    let clock = TestClock()
+    try await withHosts(clock: clock) { hosts in
+      let (session, host) = try await hosts.startSession()
+      let credentials = try #require(hosts.provisioner.allCredentials.first)
+      host.close()
+      try await hosts.waitForNoConnections()
+      await clock.advance(by: .seconds(299))
+      let events = try await session.send("hi")
+      await clock.advance(by: .seconds(1))
+      let reason = "The host lost its connection and didn't reconnect within 5 minutes."
+      await #expect(throws: AgentSessionError.ended(reason: reason)) { try await Self.collect(events) }
+      try await hosts.expectCleanEnd(credentials, reason: reason)
     }
   }
 
@@ -287,7 +346,7 @@ struct HostSessionTests {
         host.close()
         try await hosts.waitForNoConnections()
         await clock.advance(by: .seconds(299))
-        host = try hosts.reconnect(to: session, lastSeq: 1)
+        host = try hosts.reconnect(to: session, after: host)
         try await host.register(sessionID: session.id)
         _ = try await host.nextResume()
       }
@@ -298,26 +357,28 @@ struct HostSessionTests {
   }
 
   /// The old connection is a bare one that never answers the daemon's close, so it can go on sending.
-  @Test
+  @Test(.dependencies { $0.uuid = .incrementing })
   func newConnectionReplacesOldOneAndSilencesIt() async throws {
+    // The session itself has the first ID.
+    let (startID, promptID) = (UUID(1).uuidString, UUID(2).uuidString)
     try await withHosts { hosts in
       let (starting, credentials) = try await hosts.launch()
       let old = try silentWebSocket(path: "/host", port: hosts.port, token: credentials.token.rawValue)
       defer { close(old) }
       sendMessage(#"{"type":"register","protocolVersion":1,"sessionId":"\#(credentials.sessionID)"}"#, on: old)
-      sendMessage(#"{"type":"event","seq":1,"commandId":"c1","event":{"type":"sessionStarted"}}"#, on: old)
+      sendMessage(#"{"type":"event","seq":1,"commandId":"\#(startID)","event":{"type":"sessionStarted"}}"#, on: old)
       let session = try await starting.value
       let events = try await session.send("hi")
 
-      let host = try hosts.reconnect(to: session, lastSeq: 1)
+      let host = TestHost(port: hosts.port, token: credentials.token, lastSeq: 1)
       try await host.register(sessionID: session.id)
       _ = try await host.nextResume()
-      sendMessage(#"{"type":"event","seq":2,"commandId":"c2","event":{"type":"textDelta","text":"old"}}"#, on: old)
+      sendMessage(#"{"type":"event","seq":2,"commandId":"\#(promptID)","event":{"type":"textDelta","text":"old"}}"#, on: old)
       sendMessage(#"{"type":"diagnostic","severity":"error","message":"old"}"#, on: old)
       sendMessage("not json", on: old)
       try await hosts.waitForConnections(1)
 
-      let prompt = DaemonMessage.Command(id: "c2", command: .sendPrompt(.init(text: "hi")))
+      let prompt = DaemonMessage.Command(id: promptID, command: .sendPrompt(.init(text: "hi")))
       try await host.send(.textDelta(.init(text: "new")), answering: prompt)
       try await host.send(.turnEnd(.init(reason: .completed)), answering: prompt)
       #expect(try await Self.collect(events) == [.text("new")])
@@ -329,7 +390,7 @@ struct HostSessionTests {
   func replacedConnectionIsNotClosedNormally() async throws {
     try await withHosts { hosts in
       let (session, old) = try await hosts.startSession()
-      let host = try hosts.reconnect(to: session, lastSeq: 1)
+      let host = try hosts.reconnect(to: session, after: old)
       try await host.register(sessionID: session.id)
       #expect(try await old.closure().code == 1001)
       _ = try await session.send("hi")
@@ -538,7 +599,7 @@ struct HostSessionTests {
   @Test
   func sessionEndedDuringLaunchWaitsForItsHostToStop() async throws {
     let log = LogRecorder()
-    let session = HostSession(id: "s1", events: TestHostEventStore(), clock: ContinuousClock(), logger: log.logger) {}
+    let session = HostSession(id: "s1", store: TestHostMessageStore(), clock: ContinuousClock(), uuid: .incrementing, logger: log.logger) {}
     let process = TestHostProcess()
     let (launched, launch) = AsyncStream<Never>.makeStream()
     let (launching, continuation) = AsyncStream<Void>.makeStream()
@@ -563,7 +624,7 @@ struct HostSessionTests {
 
   @Test
   func launchesNothingOnceSessionHasEnded() async throws {
-    let session = HostSession(id: "s1", events: TestHostEventStore(), clock: ContinuousClock(), logger: LogRecorder().logger) {}
+    let session = HostSession(id: "s1", store: TestHostMessageStore(), clock: ContinuousClock(), uuid: .incrementing, logger: LogRecorder().logger) {}
     await session.end(reason: "Out of ink")
     await #expect(throws: AgentSessionError.startFailed(reason: "Out of ink")) {
       try await session.start {
@@ -654,7 +715,10 @@ struct HostSessionTests {
   /// Returns the session's ID once its host has received a later command.
   private func sendUnencodableCommand(_ hosts: Hosts) async throws -> String {
     let (session, host) = try await hosts.startSession()
-    _ = await (session as? HostSession)?.issue(.unknown(["text": .string(Self.unencodableText), "number": .double(.nan)]))
+    _ = await (session as? HostSession)?
+      .issue(
+        .init(id: "unencodable", command: .unknown(["text": .string(Self.unencodableText), "number": .double(.nan)]))
+      )
     _ = try await session.send("hi")
     #expect(try await host.nextPrompt().text == "hi")
     return session.id
@@ -669,7 +733,7 @@ struct HostSessionTests {
       $0.continuousClock = clock
       $0.suspendingClock = clock
     } operation: {
-      let launcher = HostSessionLauncher(tokens: tokens, events: TestHostEventStore(), provisioner: provisioner, logger: log.logger)
+      let launcher = HostSessionLauncher(tokens: tokens, store: TestHostMessageStore(), provisioner: provisioner, logger: log.logger)
       try await withDaemon(hostTokens: tokens, launcher: launcher, logger: log.logger) { port in
         let hosts = Hosts(port: port, provisioner: provisioner, launcher: launcher, log: log)
         let result = await Result { try await body(hosts) }
@@ -727,8 +791,8 @@ private final class Hosts: Sendable {
   }
 
   /// Another connection for the session's host, which hasn't registered yet.
-  func reconnect(to session: any AgentSession, lastSeq: Int) throws -> TestHost {
-    TestHost(port: port, token: try #require(token(for: session)), lastSeq: lastSeq)
+  func reconnect(to session: any AgentSession, after previous: TestHost) throws -> TestHost {
+    TestHost(port: port, token: try #require(token(for: session)), after: previous)
   }
 
   func waitForNoConnections() async throws {

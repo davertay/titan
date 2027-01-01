@@ -62,10 +62,14 @@ final class TestHostProcess: RunningHost {
 final class TestHost: Sendable {
   private let task: URLSessionWebSocketTask
   private let lastSeq: Mutex<Int>
+  private let receivedCommandIDs: Mutex<Set<String>>
 
-  /// - Parameter lastSeq: The last event already sent on an earlier connection.
-  init(port: Int, token: HostToken, lastSeq: Int = 0) {
-    self.lastSeq = Mutex(lastSeq)
+  /// - Parameters:
+  ///   - previous: The host's earlier connection, whose commands it ignores if they are repeated.
+  ///   - lastSeq: The last event already sent, if it wasn't sent by `previous`.
+  init(port: Int, token: HostToken, after previous: TestHost? = nil, lastSeq: Int = 0) {
+    self.lastSeq = Mutex(previous?.lastSeq.withLock { $0 } ?? lastSeq)
+    receivedCommandIDs = Mutex(previous?.receivedCommandIDs.withLock { $0 } ?? [])
     task = URLSession.shared.webSocketTask(with: request(path: "/host", port: port, authorization: "Bearer \(token.rawValue)"))
     task.resume()
   }
@@ -93,11 +97,12 @@ final class TestHost: Sendable {
     return resume.seq
   }
 
-  /// Skips `resume`, and acknowledgements, which can arrive at any time.
+  /// Skips repeated commands, `resume`, and acknowledgements, which can arrive at any time.
   private func nextMessage() async throws -> DaemonMessage {
     while true {
       switch try await receive() {
       case .resume, .acknowledgement: continue
+      case .command(let command) where !receivedCommandIDs.withLock({ $0.insert(command.id).inserted }): continue
       case let message: return message
       }
     }
@@ -131,7 +136,7 @@ final class TestHost: Sendable {
     try await task.send(message)
   }
 
-  /// Waits for the daemon to close the connection. Any message but `resume` or an acknowledgement is an error.
+  /// Waits for the daemon to close the connection. Any message that `nextMessage` doesn't skip is an error.
   func closure() async throws -> Closure {
     do {
       _ = try await nextMessage()

@@ -175,6 +175,38 @@ describe("changing connections", () => {
   });
 });
 
+describe("repeated commands", () => {
+  test("are ignored during the original command and after it", async () => {
+    const ready = Promise.withResolvers<void>();
+    driver.startSession = () => ready.promise;
+    const starting = handle("c1", start);
+    await handle("c1", start);
+    ready.resolve();
+    await starting;
+    await handle("c1", start);
+
+    const paused = Promise.withResolvers<void>();
+    driver.sendPrompt = () => stream("one ", paused.promise, "two");
+    const turn = handle("c2", prompt);
+    await Bun.sleep(0);
+    await handle("c2", prompt);
+    paused.resolve();
+    await turn;
+    session.acknowledge(4);
+    await handle("c2", prompt);
+
+    expectSent(["c1", sessionStarted], ["c2", delta("one ")], ["c2", delta("two")], ["c2", turnEnd]);
+  });
+
+  test("are ignored after a refusal", async () => {
+    await handle("c1", prompt);
+    await handle("c2", start);
+    await handle("c1", prompt);
+
+    expectSent(["c1", failure("invalidCommand", "the session hasn't started")], ["c2", sessionStarted]);
+  });
+});
+
 describe("unacknowledged events", () => {
   test("are kept until acknowledged, whether or not a connection is attached", async () => {
     await handle("c1", start);

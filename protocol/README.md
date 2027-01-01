@@ -57,7 +57,7 @@ A session outlives its connections, and a turn carries on while the host is disc
 - After `resume`, the host discards the events that the daemon has and resends the rest in order. It sends no event on a connection before that.
 - A new connection with the same token replaces the old one. The daemon ignores anything that still arrives on the old one.
 - After 5 minutes without a reconnect, the host exits and the daemon ends the session. Time asleep doesn't count, and a reconnect resets the limit. A connection counts once the host has its `resume`.
-- The daemon doesn't resend a command that is lost in a drop.
+- After `resume`, the daemon resends every unfinished command, oldest first.
 
 | What happened | Host does |
 | --- | --- |
@@ -70,8 +70,11 @@ A session outlives its connections, and a turn carries on while the host is disc
 
 ### Commands and events
 
-- The daemon creates command ids, which are plain strings.
+- The daemon creates command ids, which are plain strings. Each is unique within its session, even after the daemon restarts.
 - Each command gets exactly one final event: its success event or `error`. Nothing follows an `error` for that command.
+- The daemon saves each command before sending it. The command is unfinished until its final event is saved.
+- A command created while the host is away goes out when it reconnects.
+- The host can receive a command twice, because the daemon can't tell whether it arrived before a drop. The host remembers the id of every command and ignores repeats. It doesn't answer one with an `error`, because the original command's events are resent after `resume`.
 - `seq` starts at 1 and counts per session, not per connection.
 
 | Command | Success event |

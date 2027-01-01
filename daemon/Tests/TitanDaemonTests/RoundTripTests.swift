@@ -127,6 +127,40 @@ struct RoundTripTests {
   }
 
   @Test
+  func promptsAroundDropsRunExactlyOnce() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = DatabaseFile(url: folder.appending(path: "daemon.sqlite"))
+    let proxy = try DroppingProxy()
+    let proxyPort = try await proxy.start()
+    let script = try HostScript(#"exec '\#(compiledHost().path)' --daemon ws://127.0.0.1:\#(proxyPort)/host "$3" "$4" "$5" "$6""#)
+    let prompts = (1...12).map { "prompt\($0)" }
+    try await withDaemon(environment: ["TITAN_HOST_EXECUTABLE": script.url.path], databaseFile: file, logger: noOpLogger) { port in
+      proxy.forward(to: port)
+      let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+      let sessionID = try await client.startSession()
+      for (index, prompt) in prompts.enumerated() {
+        // Drops before, while and after the prompt reaches the host.
+        if index % 4 == 0 { proxy.dropConnections() }
+        async let reply = client.sendPrompt(prompt, sessionID: sessionID).reduce("", +)
+        try await Task.sleep(for: .milliseconds(index % 4))
+        proxy.dropConnections()
+        #expect(try await reply == prompt)
+      }
+    }
+
+    let database = try DaemonDatabase(file: file)
+    defer { try? database.close() }
+    let (records, unfinished) = try await database.writer.read { db in
+      (try HostEventRecord.order(by: \.seq).fetchAll(db), try HostCommandRecord.all.fetchAll(db))
+    }
+    let events = try records.map { try JSONDecoder().decode(HostEvent.self, from: Data($0.content.utf8)) }
+    #expect(events == [.sessionStarted] + prompts.flatMap { [.textDelta(.init(text: $0)), .turnEnd(.init(reason: .completed))] })
+    #expect(Set(records.map(\.commandID)).count == prompts.count + 1)
+    #expect(unfinished == [])
+  }
+
+  @Test
   func killingHostFailsOnlyItsOwnSession() async throws {
     let log = LogRecorder()
     let environment = ["TITAN_HOST_EXECUTABLE": try compiledHost().path]

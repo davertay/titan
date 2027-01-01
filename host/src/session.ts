@@ -39,6 +39,7 @@ export class Session {
   #state: State = "notStarted";
   #lastSeq = 0;
   #unacknowledged: HostMessageEvent[] = [];
+  readonly #receivedCommandIds = new Set<string>();
 
   constructor(id: string, driver: Driver) {
     this.id = id;
@@ -70,7 +71,10 @@ export class Session {
     if (this.#send === send) this.#send = undefined;
   }
 
+  /** Ignores a command it has received before, because the original's events are resent if the daemon needs them. */
   async handle({ id, command }: DaemonMessageCommand): Promise<void> {
+    if (this.#receivedCommandIds.has(id)) return;
+    this.#receivedCommandIds.add(id);
     switch (command.type) {
       case "startSession":
         return this.#startSession(id);
