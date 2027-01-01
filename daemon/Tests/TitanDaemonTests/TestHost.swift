@@ -81,9 +81,18 @@ final class TestHost: Sendable {
   }
 
   func nextCommand() async throws -> DaemonMessage.Command {
-    guard case .string(let text) = try await task.receive() else { throw UnexpectedMessage() }
-    guard case .command(let command) = try JSONDecoder().decode(DaemonMessage.self, from: Data(text.utf8)) else { throw UnexpectedMessage() }
+    guard case .command(let command) = try await nextMessage() else { throw UnexpectedMessage() }
     return command
+  }
+
+  /// Skips acknowledgements, which can arrive at any time.
+  private func nextMessage() async throws -> DaemonMessage {
+    while true {
+      guard case .string(let text) = try await task.receive() else { throw UnexpectedMessage() }
+      let message = try JSONDecoder().decode(DaemonMessage.self, from: Data(text.utf8))
+      if case .acknowledgement = message { continue }
+      return message
+    }
   }
 
   /// Waits for a prompt and returns its text with the command to answer.
@@ -109,11 +118,11 @@ final class TestHost: Sendable {
     try await task.send(message)
   }
 
-  /// Waits for the daemon to close the connection. Any other message is an error.
+  /// Waits for the daemon to close the connection. Any message but an acknowledgement is an error.
   func closure() async throws -> Closure {
     do {
-      _ = try await task.receive()
-    } catch {
+      _ = try await nextMessage()
+    } catch let error where !(error is UnexpectedMessage || error is DecodingError) {
       return Closure(code: task.closeCode.rawValue, reason: String(decoding: task.closeReason ?? Data(), as: UTF8.self))
     }
     throw UnexpectedMessage()

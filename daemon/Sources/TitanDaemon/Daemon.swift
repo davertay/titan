@@ -42,7 +42,7 @@ public struct Daemon: Service {
         environment: environment,
         port: port
       )
-      launcher = HostSessionLauncher(tokens: hostTokens, provisioner: provisioner, logger: logger)
+      launcher = HostSessionLauncher(tokens: hostTokens, events: HostEventStore(database: database), provisioner: provisioner, logger: logger)
     } catch {
       logger.warning("Can't start sessions", metadata: ["reason": "\(error.localizedDescription)"])
       launcher = UnavailableSessionLauncher(error: error)

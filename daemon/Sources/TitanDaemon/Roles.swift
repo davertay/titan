@@ -1,4 +1,6 @@
 import ClientProtocol
+import DaemonStore
+import HostProtocol
 
 enum Peer: Hashable, Sendable {
   case client
@@ -16,6 +18,13 @@ protocol HostTokenStoring: Sendable {
   /// Returns `nil` if the token is unknown or revoked.
   func session(for token: HostToken) -> HostSession?
 }
+
+protocol HostEventSaving: Sendable {
+  /// Returns once all of the events are committed. If this throws, none are saved. Cancelling the calling task doesn't stop it.
+  func save(_ events: [HostMessage.Event], sessionID: String) async throws
+}
+
+extension HostEventStore: HostEventSaving {}
 
 /// Each `opened` must be followed by one `closed`.
 protocol ConnectionCounting: Sendable {

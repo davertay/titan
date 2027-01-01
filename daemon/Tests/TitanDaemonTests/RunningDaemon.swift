@@ -41,10 +41,11 @@ func withDaemon<Result: Sendable>(
 /// Like the other `withDaemon`, for a daemon that launches the host its environment names.
 func withDaemon<Result: Sendable>(
   environment: [String: String],
+  databaseFile: DatabaseFile? = nil,
   logger: Logger,
   _ body: (Int) async throws -> Result
 ) async throws -> Result {
-  try await withRunningDaemon(logger: logger) { settings, database, onRunning in
+  try await withRunningDaemon(databaseFile: databaseFile, logger: logger) { settings, database, onRunning in
     try Daemon(settings: settings, database: database, environment: environment, logger: logger, onRunning: onRunning)
   } body: { port in
     try await body(port)

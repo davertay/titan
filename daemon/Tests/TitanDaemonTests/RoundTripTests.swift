@@ -2,8 +2,11 @@ import ClientProtocol
 import DaemonClient
 import DependenciesTestSupport
 import Foundation
+import HostProtocol
+import SQLiteData
 import Testing
 
+@testable import DaemonStore
 @testable import TitanDaemon
 
 /// Uses the compiled Harness Host with its echo driver.
@@ -62,6 +65,33 @@ struct RoundTripTests {
       let sessionID = try await client.startSession()
       #expect(try await client.sendPrompt("hi", sessionID: sessionID).reduce("", +) == "hi")
     }
+  }
+
+  @Test
+  func savesEveryEventOfReplyOnce() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = DatabaseFile(url: folder.appending(path: "daemon.sqlite"))
+    let environment = ["TITAN_HOST_EXECUTABLE": try compiledHost().path]
+    // Long enough for several batches.
+    let words = (1...30).map { "word\($0) " }
+    let sessionID = try await withDaemon(environment: environment, databaseFile: file, logger: noOpLogger) { port in
+      let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+      let sessionID = try await client.startSession()
+      #expect(try await client.sendPrompt(words.joined(), sessionID: sessionID).reduce("", +) == words.joined())
+      return sessionID
+    }
+
+    let database = try DaemonDatabase(file: file)
+    defer { try? database.close() }
+    let (records, sharedEvents) = try await database.writer.read { db in
+      (try HostEventRecord.order(by: \.seq).fetchAll(db), try EventRecord.all.fetchAll(db))
+    }
+    #expect(records.allSatisfy { $0.sessionID == sessionID })
+    #expect(records.map(\.seq) == Array(1...words.count + 2))
+    let events = try records.map { try JSONDecoder().decode(HostEvent.self, from: Data($0.content.utf8)) }
+    #expect(events == [.sessionStarted] + words.map { .textDelta(.init(text: $0)) } + [.turnEnd(.init(reason: .completed))])
+    #expect(sharedEvents == [])
   }
 
   @Test
@@ -209,7 +239,7 @@ struct RoundTripTests {
   }
 
   /// Returns the code of the error that ends the reply, or `nil` if it ends in another way.
-  private func failure(of reply: some AsyncSequence<String, any Error>, onText: () -> Void = {}) async -> ErrorCode? {
+  private func failure(of reply: some AsyncSequence<String, any Error>, onText: () -> Void = {}) async -> ClientProtocol.ErrorCode? {
     do {
       for try await _ in reply { onText() }
     } catch DaemonClientError.refused(let code, _) {

@@ -404,7 +404,7 @@ struct HostSessionTests {
   @Test
   func sessionEndedDuringLaunchWaitsForItsHostToStop() async throws {
     let log = LogRecorder()
-    let session = HostSession(id: "s1", clock: ContinuousClock(), logger: log.logger) {}
+    let session = HostSession(id: "s1", events: TestHostEventStore(), clock: ContinuousClock(), logger: log.logger) {}
     let process = TestHostProcess()
     let (launched, launch) = AsyncStream<Never>.makeStream()
     let (launching, continuation) = AsyncStream<Void>.makeStream()
@@ -429,7 +429,7 @@ struct HostSessionTests {
 
   @Test
   func launchesNothingOnceSessionHasEnded() async throws {
-    let session = HostSession(id: "s1", clock: ContinuousClock(), logger: LogRecorder().logger) {}
+    let session = HostSession(id: "s1", events: TestHostEventStore(), clock: ContinuousClock(), logger: LogRecorder().logger) {}
     await session.end(reason: "Out of ink")
     await #expect(throws: AgentSessionError.startFailed(reason: "Out of ink")) {
       try await session.start {
@@ -445,7 +445,7 @@ struct HostSessionTests {
     try await withIssueReporters([LogIssueReporter()]) {
       try await withHosts { hosts in
         let sessionID = try await sendUnencodableCommand(hosts)
-        let entry = try #require(hosts.log.text.split(separator: "\n").first { $0.contains("Couldn't encode a command") })
+        let entry = try #require(hosts.log.text.split(separator: "\n").first { $0.contains("Couldn't encode a message") })
         #expect(entry.hasPrefix("error "))
         #expect(entry.contains("TitanDaemon/HostConnection.swift:"))
         #expect(entry.contains(sessionID))
@@ -460,7 +460,7 @@ struct HostSessionTests {
     try await withKnownIssue {
       try await withHosts { hosts in _ = try await sendUnencodableCommand(hosts) }
     } matching: { issue in
-      issue.comments.contains { $0.rawValue.contains("Couldn't encode a command for a host.") }
+      issue.comments.contains { $0.rawValue.contains("Couldn't encode a message for a host.") }
     }
   }
 
@@ -534,7 +534,7 @@ struct HostSessionTests {
     try await withDependencies {
       $0.continuousClock = clock
     } operation: {
-      let launcher = HostSessionLauncher(tokens: tokens, provisioner: provisioner, logger: log.logger)
+      let launcher = HostSessionLauncher(tokens: tokens, events: TestHostEventStore(), provisioner: provisioner, logger: log.logger)
       try await withDaemon(hostTokens: tokens, launcher: launcher, logger: log.logger) { port in
         try await body(Hosts(port: port, provisioner: provisioner, launcher: launcher, log: log))
       }

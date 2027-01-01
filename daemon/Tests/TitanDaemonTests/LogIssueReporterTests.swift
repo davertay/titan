@@ -8,7 +8,7 @@ struct LogIssueReporterTests {
   @Test(arguments: [(IssueSeverity.warning, "warning"), (.error, "error")])
   func logsSeverityLocationAndSessionID(severity: IssueSeverity, level: String) throws {
     let log = LogRecorder()
-    let session = HostSession(id: "s1", clock: ContinuousClock(), logger: log.logger) {}
+    let session = HostSession(id: "s1", events: TestHostEventStore(), clock: ContinuousClock(), logger: log.logger) {}
     let line: UInt = #line + 3
     withLogger(session.logger) { _ in
       withIssueReporters([LogIssueReporter()]) {

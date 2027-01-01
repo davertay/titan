@@ -123,7 +123,7 @@ struct LocalProcessProvisionerTests {
       $0.continuousClock = clock
       $0.uuid = .init { UUID() }
     } operation: {
-      HostSessionLauncher(tokens: tokens, provisioner: provisioner, logger: log.logger)
+      HostSessionLauncher(tokens: tokens, events: TestHostEventStore(), provisioner: provisioner, logger: log.logger)
     }
     let starting = Task { try await launcher.start() }
     try await log.waitFor("ready")

@@ -7,6 +7,8 @@ actor HostSession: AgentSession {
   static let startLimit = Duration.seconds(15)
   /// How long a start waits, after losing the connection, for the exit code of a host that is on its way out.
   static let exitCodeLimit = Duration.seconds(1)
+  /// How long events collect before they are saved together. Each commit can wait for a disk flush.
+  static let saveInterval = Duration.milliseconds(100)
 
   private enum State {
     case waitingForHost
@@ -18,7 +20,7 @@ actor HostSession: AgentSession {
 
   private enum Connection {
     case awaited
-    case open(commands: AsyncStream<DaemonMessage>.Continuation)
+    case open(messages: AsyncStream<DaemonMessage>.Continuation)
     /// The host's side ended it.
     case lost
     /// The session's end closed it.
@@ -26,6 +28,7 @@ actor HostSession: AgentSession {
   }
 
   nonisolated let id: String
+  private let events: any HostEventSaving
   private let clock: any Clock<Duration>
   /// Carries the session ID.
   nonisolated let logger: Logger
@@ -34,6 +37,11 @@ actor HostSession: AgentSession {
   private var state = State.waitingForHost
   private var connection = Connection.awaited
   private var commandCount = 0
+  /// The `seq` of the newest event received, whether or not it is saved yet.
+  private var lastSeq = 0
+  private var unsavedEvents: [HostMessage.Event] = []
+  /// Runs while there are unsaved events.
+  private var saving: Task<Void, Never>?
   private var endWaiters: [CheckedContinuation<Void, Never>] = []
   private var startLimits: [Task<Void, any Error>] = []
   private var launching: Task<Void, any Error>?
@@ -41,8 +49,9 @@ actor HostSession: AgentSession {
   private var stopping: Task<Void, Never>?
 
   /// - Parameter onEnd: Called once, before anyone waiting on the session learns that it ended.
-  init(id: String, clock: any Clock<Duration>, logger: Logger, onEnd: @escaping @Sendable () -> Void) {
+  init(id: String, events: any HostEventSaving, clock: any Clock<Duration>, logger: Logger, onEnd: @escaping @Sendable () -> Void) {
     self.id = id
+    self.events = events
     self.clock = clock
     var logger = logger
     logger[metadataKey: "session"] = "\(id)"
@@ -82,13 +91,14 @@ actor HostSession: AgentSession {
     // A launch in progress sets `stopping` only when it finishes.
     _ = await launching?.result
     await stopping?.value
+    await saving?.value
   }
 
   // MARK: - Host side
 
-  /// Makes the caller's connection the session's only one. `commands` finishes when the session ends.
+  /// Makes the caller's connection the session's only one. `messages` finishes when the session ends.
   /// A refusal leaves a session that already has a host as it is.
-  func register(_ registration: HostMessage.Register, commands: AsyncStream<DaemonMessage>.Continuation) throws(HostRefusal) {
+  func register(_ registration: HostMessage.Register, messages: AsyncStream<DaemonMessage>.Continuation) throws(HostRefusal) {
     guard registration.protocolVersion == HostProtocolConstants.protocolVersion else {
       let refusal = HostRefusal.unsupportedVersion(registration.protocolVersion)
       if case .waitingForHost = state { end(reason: refusal.reason) }
@@ -97,15 +107,27 @@ actor HostSession: AgentSession {
     guard registration.sessionId == id else { throw .wrongSession }
     if hasEnded { throw .sessionEnded }
     guard case .awaited = connection else { throw .alreadyConnected }
-    connection = .open(commands: commands)
+    connection = .open(messages: messages)
     state = .starting(commandID: issue(.startSession))
   }
 
-  /// Ignores anything that doesn't belong to the command in progress.
+  /// Saves every new event, and acts on the ones that belong to the command in progress.
   func receive(_ message: HostMessage) {
-    guard case .event(let event) = message else {
+    guard !hasEnded, case .event(let event) = message, event.seq > lastSeq else {
       return logIgnoredMessage()
     }
+    guard event.seq == lastSeq + 1 else {
+      // Acknowledging a later event would claim that the missing one is saved.
+      logger.warning("A host skipped an event", metadata: ["expected": "\(lastSeq + 1)", "received": "\(event.seq)"])
+      return end(reason: "The host skipped an event.")
+    }
+    lastSeq = event.seq
+    unsavedEvents.append(event)
+    if saving == nil { saving = Task { await saveEvents() } }
+    handle(event)
+  }
+
+  private func handle(_ event: HostMessage.Event) {
     switch (state, event.event) {
     case (.starting(event.commandId), .sessionStarted):
       state = .idle
@@ -143,6 +165,7 @@ actor HostSession: AgentSession {
     state = .ended(reason: reason)
     cancelStartLimits()
     stopHost()
+    saving?.cancel()
     onEnd()
     logger.info("Session ended", metadata: ["reason": "\(reason)"])
     closeConnection()
@@ -163,9 +186,28 @@ actor HostSession: AgentSession {
   }
 
   private func closeConnection() {
-    guard case .open(let commands) = connection else { return }
+    guard case .open(let messages) = connection else { return }
     connection = .closed
-    commands.finish()
+    messages.finish()
+  }
+
+  /// Saves batches until none are left. Cancelling skips the wait before each batch, but still saves it.
+  private func saveEvents() async {
+    while !unsavedEvents.isEmpty {
+      try? await clock.sleep(for: Self.saveInterval)
+      let batch = unsavedEvents
+      unsavedEvents = []
+      do {
+        try await events.save(batch, sessionID: id)
+      } catch {
+        logger.error("Can't save a host's events", metadata: ["reason": "\(error.localizedDescription)"])
+        unsavedEvents = []
+        end(reason: "The daemon couldn't save the host's events.")
+        break
+      }
+      if let last = batch.last { sendToHost(.acknowledgement(.init(seq: last.seq))) }
+    }
+    saving = nil
   }
 
   private func watch(_ host: any RunningHost) {
@@ -205,10 +247,12 @@ actor HostSession: AgentSession {
   func issue(_ command: HostCommand) -> String {
     commandCount += 1
     let commandID = "c\(commandCount)"
-    if case .open(let commands) = connection {
-      commands.yield(.command(.init(id: commandID, command: command)))
-    }
+    sendToHost(.command(.init(id: commandID, command: command)))
     return commandID
+  }
+
+  private func sendToHost(_ message: DaemonMessage) {
+    if case .open(let messages) = connection { messages.yield(message) }
   }
 
   private func logIgnoredMessage() {

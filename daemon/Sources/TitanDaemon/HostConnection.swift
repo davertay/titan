@@ -18,10 +18,10 @@ struct HostConnection: Sendable {
       var messages = inbound.messages(maxSize: maxMessageSize).makeAsyncIterator()
       guard let first = try await messages.next() else { return }
 
-      let (commands, continuation) = AsyncStream<DaemonMessage>.makeStream()
+      let (outgoing, continuation) = AsyncStream<DaemonMessage>.makeStream()
       do throws(HostRefusal) {
         guard case .register(let registration) = Self.decode(first) else { throw .notRegistered }
-        try await session.register(registration, commands: continuation)
+        try await session.register(registration, messages: continuation)
       } catch {
         Logger.current.warning("Refused a host's connection", metadata: ["reason": "\(error.reason)"])
         try await outbound.close(error.closeCode, reason: error.reason)
@@ -29,7 +29,7 @@ struct HostConnection: Sendable {
       }
 
       await withTaskGroup { group in
-        group.addTask { await send(commands, to: outbound) }
+        group.addTask { await send(outgoing, to: outbound) }
         await receive(&messages, outbound)
         group.cancelAll()
       }
@@ -37,11 +37,11 @@ struct HostConnection: Sendable {
   }
 
   /// Closes the connection once the session ends.
-  private func send(_ commands: AsyncStream<DaemonMessage>, to outbound: WebSocketOutboundWriter) async {
+  private func send(_ messages: AsyncStream<DaemonMessage>, to outbound: WebSocketOutboundWriter) async {
     // Sending fails only once the connection is ending, which also ends `receive`.
-    for await command in commands {
-      guard let data = try? JSONEncoder().encode(command) else {
-        reportIssue("Couldn't encode a command for a host.")
+    for await message in messages {
+      guard let data = try? JSONEncoder().encode(message) else {
+        reportIssue("Couldn't encode a message for a host.")
         continue
       }
       try? await outbound.write(.text(String(decoding: data, as: UTF8.self)))
