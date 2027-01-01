@@ -2,6 +2,7 @@ import { DaemonConnection } from "./daemon-connection.ts";
 import { describeError } from "./describe-error.ts";
 import { type LaunchSettings, readLaunchSettings, usage } from "./launch-settings.ts";
 import { reportUncaught, sendDiagnostics } from "./report-issue.ts";
+import { Session } from "./session.ts";
 import { writeProblem } from "./stderr.ts";
 
 let connection: DaemonConnection | undefined;
@@ -11,7 +12,9 @@ process.on("SIGTERM", () => connection?.close());
 process.on("SIGINT", () => connection?.close());
 process.on("uncaughtException", crash);
 process.on("unhandledRejection", crash);
-connection = new DaemonConnection(readSettingsOrExit(), writeProblem);
+const settings = readSettingsOrExit();
+const session = new Session(settings.sessionId, settings.driver);
+connection = new DaemonConnection(settings, session, writeProblem);
 sendDiagnostics((diagnostic) => connection?.sendDiagnostic(diagnostic));
 process.exit((await connection.ended) === "closed" ? 0 : 1);
 

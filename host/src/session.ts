@@ -20,16 +20,32 @@ const promptRefusals: Record<Exclude<State, "idle">, string> = {
   runningTurn: "a turn is already running",
 };
 
-/** Carries out the daemon's commands with a driver, and reports each one as numbered events. */
+export type Send = (message: HostMessage) => void;
+
+/**
+ * Carries out the daemon's commands with a driver, and reports each one as numbered events. It needs no connection to
+ * exist or to carry on with a turn, but events are lost while none is attached.
+ */
 export class Session {
+  readonly id: string;
   readonly #driver: Driver;
-  readonly #send: (message: HostMessage) => void;
+  #send: Send | undefined;
   #state: State = "notStarted";
   #lastSeq = 0;
 
-  constructor(driver: Driver, send: (message: HostMessage) => void) {
+  constructor(id: string, driver: Driver) {
+    this.id = id;
     this.#driver = driver;
+  }
+
+  /** Sends events to this connection from now on, instead of to any earlier one. */
+  attach(send: Send): void {
     this.#send = send;
+  }
+
+  /** Does nothing if another connection has replaced this one. */
+  detach(send: Send): void {
+    if (this.#send === send) this.#send = undefined;
   }
 
   async handle({ id, command }: DaemonMessageCommand): Promise<void> {
@@ -76,6 +92,6 @@ export class Session {
 
   #emit(commandId: string, event: HostEvent): void {
     this.#lastSeq += 1;
-    this.#send({ type: "event", seq: this.#lastSeq, commandId, event });
+    this.#send?.({ type: "event", seq: this.#lastSeq, commandId, event });
   }
 }

@@ -1,22 +1,22 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { DaemonConnection } from "../src/daemon-connection.ts";
 import { EchoDriver } from "../src/echo-driver.ts";
+import { Session } from "../src/session.ts";
 import { StubDaemon } from "./stub-daemon.ts";
 
 const token = "test-host-token";
 const location = { file: "src/session.ts", line: 42 };
 
 let daemon: StubDaemon;
+let session: Session;
 let connection: DaemonConnection;
 let problems: string[];
 
 beforeEach(() => {
   daemon = new StubDaemon();
   problems = [];
-  connection = new DaemonConnection(
-    { daemon: daemon.url, sessionId: "s1", driver: new EchoDriver(), token },
-    (problem) => problems.push(problem),
-  );
+  session = new Session("s1", new EchoDriver());
+  connection = connect();
 });
 
 afterEach(async () => {
@@ -24,6 +24,10 @@ afterEach(async () => {
   await connection.ended;
   await daemon.stop();
 });
+
+function connect(): DaemonConnection {
+  return new DaemonConnection({ daemon: daemon.url, token }, session, (problem) => problems.push(problem));
+}
 
 /** Runs a command, so everything the host sent before it has arrived. */
 async function flush(): Promise<void> {
@@ -71,6 +75,20 @@ test("aborting fails a connection that is already closing", async () => {
 
   expect(await connection.ended).toBe("failed");
   expect(problems).toEqual([]);
+});
+
+test("a session outlives its connection and continues on a new one", async () => {
+  await daemon.next();
+  await flush();
+  connection.close();
+  await connection.ended;
+  connection = connect();
+
+  expect(await daemon.next()).toMatchObject({ type: "register", sessionId: "s1" });
+  expect(await daemon.run("c2", { type: "sendPrompt", text: "hi" })).toMatchObject([
+    { seq: 2, event: { type: "textDelta", text: "hi" } },
+    { seq: 3, event: { type: "turnEnd" } },
+  ]);
 });
 
 test("a driver failure is an error event, and the session stays usable", async () => {

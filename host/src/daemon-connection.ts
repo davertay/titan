@@ -5,7 +5,6 @@ import {
   type DaemonMessage,
   decodeDaemonMessage,
   encodeHostMessage,
-  type HostMessage,
   protocolVersion,
   unsupportedVersionCloseCode,
 } from "./generated/host-protocol.ts";
@@ -13,7 +12,7 @@ import { DecodingError, typeName } from "./json-coding.ts";
 import type { JSONValue } from "./json-value.ts";
 import type { LaunchSettings } from "./launch-settings.ts";
 import type { Diagnostic } from "./report-issue.ts";
-import { Session } from "./session.ts";
+import type { Send, Session } from "./session.ts";
 
 const connectTimeoutMilliseconds = 10_000;
 const closeTimeoutMilliseconds = 1000;
@@ -25,7 +24,7 @@ const closeCode = { normal: 1000, goingAway: 1001, invalidData: 1007 };
 
 export type Outcome = "closed" | "failed";
 
-/** Connects to the daemon, registers, and passes its commands to a session until either side ends the connection. */
+/** Connects to the daemon, registers, and is attached to a session until either side ends the connection. */
 export class DaemonConnection {
   readonly #ended = Promise.withResolvers<Outcome>();
   readonly #socket: WebSocket;
@@ -37,12 +36,16 @@ export class DaemonConnection {
   #ending: { outcome: Outcome } | undefined;
 
   /** `report` gets each problem as it happens, including the one behind a "failed" outcome. */
-  constructor({ daemon, sessionId, driver, token }: LaunchSettings, report: (problem: string) => void) {
+  constructor(
+    { daemon, token }: Pick<LaunchSettings, "daemon" | "token">,
+    session: Session,
+    report: (problem: string) => void,
+  ) {
+    this.#session = session;
     this.#token = token;
     this.#report = report;
     this.#socket = new WebSocket(daemon, { headers: { Authorization: `Bearer ${token}` } });
-    this.#session = new Session(driver, (message) => this.#send(message));
-    this.#watchConnecting(sessionId);
+    this.#watchConnecting();
     this.#socket.on("message", (data, isBinary) => this.#receive(data, isBinary));
     this.#socket.on("close", (code, reason) => this.#handleClose(code, reason));
   }
@@ -72,7 +75,7 @@ export class DaemonConnection {
     this.#send({ type: "diagnostic", severity, message: text, ...location });
   }
 
-  #watchConnecting(sessionId: string): void {
+  #watchConnecting(): void {
     let opened = false;
     const timeout = setTimeout(
       () =>
@@ -82,8 +85,9 @@ export class DaemonConnection {
     this.#socket.on("open", () => {
       opened = true;
       clearTimeout(timeout);
-      this.#send({ type: "register", protocolVersion, sessionId });
+      this.#send({ type: "register", protocolVersion, sessionId: this.#session.id });
       this.#registered = true;
+      this.#session.attach(this.#send);
     });
     this.#socket.on("unexpected-response", (_, { statusCode }) =>
       this.#fail(
@@ -119,9 +123,9 @@ export class DaemonConnection {
     }
   }
 
-  #send(message: HostMessage): void {
+  readonly #send: Send = (message) => {
     if (!this.#ending) this.#socket.send(JSON.stringify(encodeHostMessage(message)));
-  }
+  };
 
   #handleClose(code: number, reason: Buffer): void {
     if (code === closeCode.normal || code === closeCode.goingAway) return this.#end("closed");
@@ -142,6 +146,7 @@ export class DaemonConnection {
     if (this.#ending) return;
     const ending = { outcome };
     this.#ending = ending;
+    this.#session.detach(this.#send);
     const finish = () => this.#ended.resolve(ending.outcome);
     if (this.#socket.readyState !== WebSocket.OPEN) return finish();
     this.#socket.on("close", finish);
