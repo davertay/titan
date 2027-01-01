@@ -1,0 +1,100 @@
+import Foundation
+import SQLiteData
+import Testing
+
+@testable import Store
+
+@Suite("Finalization")
+struct FinalizationTests {
+    private static let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+    @Test func phaseKindTitles() {
+        #expect(PhaseKind.allCases.map(\.title) == ["Design", "PRD", "Allocate", "Execute", "Validate"])
+    }
+
+    // MARK: - completePhase
+
+    @Test func completePhaseInsertsTheFirstTime() throws {
+        let database = try Self.makeDatabase()
+        let workflowID = UUID(1)
+        try Self.seedWorkflow(database, workflowID: workflowID)
+
+        try database.completePhase(
+            workflowID: workflowID, kind: .design, artifactPath: "/wf/summary.md",
+            id: UUID(2), now: Self.fixedDate
+        )
+
+        let phases = try database.read { db in
+            try PhaseRow.where { $0.kind.eq("design") }.fetchAll(db)
+        }
+        #expect(phases.count == 1)
+        #expect(phases.first?.id == UUID(2))
+        #expect(phases.first?.workflowID == workflowID)
+        #expect(phases.first?.status == "complete")
+        #expect(phases.first?.artifactPath == "/wf/summary.md")
+    }
+
+    @Test func completePhaseUpdatesSameRowOnReRun() throws {
+        let database = try Self.makeDatabase()
+        let workflowID = UUID(1)
+        try Self.seedWorkflow(database, workflowID: workflowID)
+
+        try database.completePhase(
+            workflowID: workflowID, kind: .design, artifactPath: "/wf/first.md",
+            id: UUID(2), now: Self.fixedDate
+        )
+        try database.completePhase(
+            workflowID: workflowID, kind: .design, artifactPath: "/wf/second.md",
+            id: UUID(3), now: Self.fixedDate.addingTimeInterval(60)
+        )
+
+        let phases = try database.read { db in
+            try PhaseRow.where { $0.kind.eq("design") }.fetchAll(db)
+        }
+        #expect(phases.count == 1)
+        #expect(phases.first?.id == UUID(2))
+        #expect(phases.first?.status == "complete")
+        #expect(phases.first?.artifactPath == "/wf/second.md")
+        #expect(phases.first?.updatedAt == Self.fixedDate.addingTimeInterval(60))
+    }
+
+    @Test func completePhaseWithNoArtifactPathCompletesWithNullPath() throws {
+        let database = try Self.makeDatabase()
+        let workflowID = UUID(1)
+        try Self.seedWorkflow(database, workflowID: workflowID)
+
+        try database.completePhase(
+            workflowID: workflowID, kind: .allocate, id: UUID(2), now: Self.fixedDate
+        )
+
+        // Observable by the same completed-phase query the unlock gate uses.
+        let phases = try database.read { db in
+            try PhaseRow
+                .where { $0.kind.eq("allocate") }
+                .where { $0.status.eq("complete") }
+                .where { !$0.isDeleted }
+                .fetchAll(db)
+        }
+        #expect(phases.count == 1)
+        #expect(phases.first?.id == UUID(2))
+        #expect(phases.first?.status == "complete")
+        #expect(phases.first?.artifactPath == nil)
+    }
+
+    // MARK: - Helpers
+
+    private static func makeDatabase() throws -> any DatabaseWriter {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("StoreTests-\(UUID().uuidString)", isDirectory: true)
+        return try openWorkflowDatabase(at: dir)
+    }
+
+    private static func seedWorkflow(_ database: any DatabaseWriter, workflowID: UUID) throws {
+        try database.write { db in
+            try WorkflowRow.insert {
+                WorkflowRow(id: workflowID, repoPath: "/repo", createdAt: fixedDate, updatedAt: fixedDate)
+            }
+            .execute(db)
+        }
+    }
+}

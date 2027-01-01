@@ -1,0 +1,10 @@
+{
+  "description": "Two requests in flight, answered in the opposite order to the one they were sent in.",
+  "steps": [
+    { "expectRequest": { "method": "test/first" } },
+    { "notify": { "method": "test/received", "params": { "method": "test/first" } } },
+    { "expectRequest": { "method": "test/second" } },
+    { "respond": { "to": "test/second", "result": { "answer": "second" } } },
+    { "respond": { "to": "test/first", "result": { "answer": "first" } } }
+  ]
+}

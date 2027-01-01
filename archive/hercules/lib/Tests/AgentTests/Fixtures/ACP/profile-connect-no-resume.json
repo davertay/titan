@@ -1,0 +1,16 @@
+{
+  "description": "An agent that can neither resume nor load a session.",
+  "steps": [
+    { "expectRequest": { "method": "initialize", "params": { "protocolVersion": 1 } } },
+    {
+      "respond": {
+        "to": "initialize",
+        "result": {
+          "protocolVersion": 1,
+          "agentCapabilities": { "loadSession": false, "sessionCapabilities": { "additionalDirectories": {} } },
+          "authMethods": []
+        }
+      }
+    }
+  ]
+}

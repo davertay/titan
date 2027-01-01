@@ -1,0 +1,19 @@
+{
+  "description": "The handshake, then a request the agent refuses with an error.",
+  "steps": [
+    { "expectRequest": { "method": "initialize", "params": { "protocolVersion": 1 } } },
+    {
+      "respond": {
+        "to": "initialize",
+        "result": {
+          "protocolVersion": 1,
+          "agentCapabilities": { "loadSession": true, "sessionCapabilities": { "resume": {} } },
+          "agentInfo": { "name": "fake-agent", "version": "0.0.0" },
+          "authMethods": []
+        }
+      }
+    },
+    { "expectRequest": { "method": "session/new", "params": { "cwd": "/tmp/worktree" } } },
+    { "respond": { "to": "session/new", "error": { "code": -32000, "message": "Authentication required" } } }
+  ]
+}

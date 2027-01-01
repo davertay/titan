@@ -1,0 +1,7 @@
+{
+  "description": "An agent that advertises no capabilities at all.",
+  "steps": [
+    { "expectRequest": { "method": "initialize", "params": { "protocolVersion": 1 } } },
+    { "respond": { "to": "initialize", "result": { "protocolVersion": 1, "authMethods": [] } } }
+  ]
+}

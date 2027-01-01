@@ -1,0 +1,1663 @@
+{
+  "description": "Recorded from @agentclientprotocol/claude-agent-acp 0.81.2 (`claude-agent-acp`) on 2026-09-27T16:18:05Z with FakeACPAgent --record. The client's messages are matched by method only.",
+  "steps": [
+    {
+      "expectRequest": {
+        "method": "initialize"
+      }
+    },
+    {
+      "respond": {
+        "result": {
+          "_meta": {
+            "goal": {
+              "actions": [
+                "set",
+                "clear"
+              ],
+              "controlMethod": "_session/goal",
+              "version": 1
+            },
+            "jetbrains": {
+              "air": {
+                "capabilities": [
+                  "sessionFailure",
+                  "agentFileChangeReport",
+                  "nativeSubagentSessions",
+                  "asyncTasks",
+                  "recommendedValue"
+                ],
+                "version": 1
+              }
+            },
+            "steering": {
+              "supported": true
+            }
+          },
+          "agentCapabilities": {
+            "_meta": {
+              "authStatus": {},
+              "claudeCode": {
+                "promptQueueing": true
+              }
+            },
+            "auth": {
+              "logout": {}
+            },
+            "loadSession": true,
+            "mcpCapabilities": {
+              "http": true,
+              "sse": true
+            },
+            "promptCapabilities": {
+              "embeddedContext": true,
+              "image": true
+            },
+            "providers": {},
+            "sessionCapabilities": {
+              "additionalDirectories": {},
+              "close": {},
+              "delete": {},
+              "fork": {},
+              "list": {},
+              "resume": {},
+              "subagents": {}
+            }
+          },
+          "agentInfo": {
+            "name": "@agentclientprotocol/claude-agent-acp",
+            "title": "Claude Agent",
+            "version": "0.81.2"
+          },
+          "authMethods": [],
+          "protocolVersion": 1
+        },
+        "to": "initialize"
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/new"
+      }
+    },
+    {
+      "notify": {
+        "method": "_auth/status_update",
+        "params": {
+          "authStatus": {
+            "account": {
+              "email": "user@example.com",
+              "organization": "user@example.com's Organization",
+              "plan": "pro"
+            },
+            "kind": "account",
+            "label": "Claude Pro"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "_auth/status_update",
+        "params": {
+          "authStatus": {
+            "account": {
+              "email": "user@example.com",
+              "organization": "user@example.com's Organization",
+              "plan": "Claude Pro"
+            },
+            "kind": "account",
+            "label": "Claude Pro"
+          }
+        }
+      }
+    },
+    {
+      "respond": {
+        "result": {
+          "configOptions": [
+            {
+              "category": "mode",
+              "currentValue": "default",
+              "description": "Session permission mode",
+              "id": "mode",
+              "name": "Mode",
+              "options": [
+                {
+                  "_meta": {
+                    "kind": "standard"
+                  },
+                  "description": "Always ask before making changes",
+                  "name": "Manual",
+                  "value": "default"
+                },
+                {
+                  "_meta": {
+                    "kind": "standard"
+                  },
+                  "description": "Automatically accept all file edits",
+                  "name": "Accept edits",
+                  "value": "acceptEdits"
+                },
+                {
+                  "_meta": {
+                    "kind": "plan"
+                  },
+                  "description": "Create a plan before making changes",
+                  "name": "Plan",
+                  "value": "plan"
+                },
+                {
+                  "_meta": {
+                    "kind": "auto_review"
+                  },
+                  "description": "Claude handles permission decisions",
+                  "name": "Auto",
+                  "value": "auto"
+                },
+                {
+                  "_meta": {
+                    "kind": "full_access"
+                  },
+                  "description": "Accepts all permissions",
+                  "name": "Bypass permissions",
+                  "value": "bypassPermissions"
+                }
+              ],
+              "type": "select"
+            },
+            {
+              "category": "model",
+              "currentValue": "opus",
+              "description": "AI model to use",
+              "id": "model",
+              "name": "Model",
+              "options": [
+                {
+                  "description": "Opus",
+                  "name": "Default (recommended)",
+                  "value": "default"
+                },
+                {
+                  "description": "Opus 5.5 · Best for everyday, complex tasks · ~2× usage vs Sonnet",
+                  "name": "Opus 5.5",
+                  "value": "opus"
+                },
+                {
+                  "description": "Fable 5.1 · Most capable for your hardest and longest-running tasks · Requires usage credits",
+                  "name": "Fable 5.1",
+                  "value": "claude-fable-5-1[1m]"
+                },
+                {
+                  "description": "Sonnet 5 · Efficient for routine tasks",
+                  "name": "Sonnet 5",
+                  "value": "sonnet"
+                },
+                {
+                  "description": "Haiku 4.5 · Fastest for quick answers",
+                  "name": "Haiku 4.5",
+                  "value": "haiku"
+                }
+              ],
+              "type": "select"
+            },
+            {
+              "category": "thought_level",
+              "currentValue": "high",
+              "description": "Available effort levels for this model",
+              "id": "effort",
+              "name": "Effort",
+              "options": [
+                {
+                  "name": "Default",
+                  "value": "default"
+                },
+                {
+                  "name": "Low",
+                  "value": "low"
+                },
+                {
+                  "name": "Medium",
+                  "value": "medium"
+                },
+                {
+                  "name": "High",
+                  "value": "high"
+                },
+                {
+                  "name": "Xhigh",
+                  "value": "xhigh"
+                },
+                {
+                  "name": "Max",
+                  "value": "max"
+                }
+              ],
+              "type": "select"
+            },
+            {
+              "category": "model_config",
+              "currentValue": "off",
+              "description": "Faster responses on supported models",
+              "id": "fast",
+              "name": "Fast mode",
+              "options": [
+                {
+                  "name": "On",
+                  "value": "on"
+                },
+                {
+                  "name": "Off",
+                  "value": "off"
+                }
+              ],
+              "type": "select"
+            }
+          ],
+          "modes": {
+            "availableModes": [
+              {
+                "_meta": {
+                  "kind": "standard"
+                },
+                "description": "Always ask before making changes",
+                "id": "default",
+                "name": "Manual"
+              },
+              {
+                "_meta": {
+                  "kind": "standard"
+                },
+                "description": "Automatically accept all file edits",
+                "id": "acceptEdits",
+                "name": "Accept edits"
+              },
+              {
+                "_meta": {
+                  "kind": "plan"
+                },
+                "description": "Create a plan before making changes",
+                "id": "plan",
+                "name": "Plan"
+              },
+              {
+                "_meta": {
+                  "kind": "auto_review"
+                },
+                "description": "Claude handles permission decisions",
+                "id": "auto",
+                "name": "Auto"
+              },
+              {
+                "_meta": {
+                  "kind": "full_access"
+                },
+                "description": "Accepts all permissions",
+                "id": "bypassPermissions",
+                "name": "Bypass permissions"
+              }
+            ],
+            "currentModeId": "default"
+          },
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6"
+        },
+        "to": "session/new"
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "availableCommands": [
+              {
+                "description": "Free up context by summarizing the conversation so far",
+                "input": {
+                  "hint": "<optional custom summarization instructions>"
+                },
+                "name": "compact"
+              },
+              {
+                "description": "Initialize a new CLAUDE.md file with codebase documentation",
+                "input": null,
+                "name": "init"
+              },
+              {
+                "description": "Set the AI model for Claude Code",
+                "input": {
+                  "hint": "<model>"
+                },
+                "name": "model"
+              }
+            ],
+            "sessionUpdate": "available_commands_update"
+          }
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/prompt"
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "availableCommands": [
+              {
+                "description": "Free up context by summarizing the conversation so far",
+                "input": {
+                  "hint": "<optional custom summarization instructions>"
+                },
+                "name": "compact"
+              },
+              {
+                "description": "Initialize a new CLAUDE.md file with codebase documentation",
+                "input": null,
+                "name": "init"
+              },
+              {
+                "description": "Set the AI model for Claude Code",
+                "input": {
+                  "hint": "<model>"
+                },
+                "name": "model"
+              }
+            ],
+            "sessionUpdate": "available_commands_update"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "_auth/status_update",
+        "params": {
+          "authStatus": {
+            "account": {
+              "email": "user@example.com",
+              "organization": "user@example.com's Organization",
+              "plan": "pro"
+            },
+            "kind": "account",
+            "label": "Claude Pro"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "_claude/model": "claude-opus-5-5"
+            },
+            "sessionUpdate": "usage_update",
+            "size": 200000,
+            "used": 20236
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Read"
+              }
+            },
+            "content": [],
+            "kind": "read",
+            "locations": [],
+            "name": "Read",
+            "rawInput": {},
+            "sessionUpdate": "tool_call",
+            "status": "pending",
+            "title": "Read File",
+            "toolCallId": "toolu_01WWU7FS7qcqs9Qf1cZfWR3B"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "_claude/model": "claude-opus-5-5",
+              "_claude/rateLimit": {
+                "isUsingOverage": false,
+                "overageDisabledReason": "out_of_credits",
+                "overageStatus": "rejected",
+                "rateLimitType": "five_hour",
+                "resetsAt": 1790531400,
+                "status": "allowed",
+                "unifiedWindows": {
+                  "five_hour": {
+                    "resetsAt": 1790531400,
+                    "utilization": 0.1
+                  },
+                  "seven_day": {
+                    "resetsAt": 1790546400,
+                    "utilization": 0.26
+                  }
+                }
+              }
+            },
+            "sessionUpdate": "usage_update",
+            "size": 200000,
+            "used": 20236
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Read"
+              }
+            },
+            "content": [],
+            "kind": "read",
+            "locations": [
+              {
+                "line": 1,
+                "path": "/path/to/worktree/greet.sh"
+              }
+            ],
+            "rawInput": {
+              "file_path": "/path/to/worktree/greet.sh"
+            },
+            "sessionUpdate": "tool_call_update",
+            "title": "Read greet.sh",
+            "toolCallId": "toolu_01WWU7FS7qcqs9Qf1cZfWR3B"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "_claude/model": "claude-opus-5-5"
+            },
+            "sessionUpdate": "usage_update",
+            "size": 200000,
+            "used": 20321
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Read",
+                "toolResponse": {
+                  "file": {
+                    "content": "#!/bin/sh\necho \"Hello, ${1:-world}!\"\n",
+                    "filePath": "/path/to/worktree/greet.sh",
+                    "numLines": 3,
+                    "startLine": 1,
+                    "totalLines": 3
+                  },
+                  "type": "text"
+                }
+              }
+            },
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolu_01WWU7FS7qcqs9Qf1cZfWR3B"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "Read"
+              }
+            },
+            "content": [
+              {
+                "content": {
+                  "text": "```\n1\t#!/bin/sh\n2\techo \"Hello, ${1:-world}!\"\n```",
+                  "type": "text"
+                },
+                "type": "content"
+              }
+            ],
+            "rawOutput": "1\t#!/bin/sh\n2\techo \"Hello, ${1:-world}!\"\n3\t",
+            "sessionUpdate": "tool_call_update",
+            "status": "completed",
+            "toolCallId": "toolu_01WWU7FS7qcqs9Qf1cZfWR3B"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "_claude/model": "claude-opus-5-5"
+            },
+            "sessionUpdate": "usage_update",
+            "size": 200000,
+            "used": 22167
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "I",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " found that gre",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "et.sh's use",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " of `echo` can",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " misb",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "ehave with",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " cert",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "ain in",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "puts (backslash sequ",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "ences or names",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " like",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " `",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "-n`) depending on the",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " shell. I'll switch",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " it",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " to `printf 'H",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "ello, %s!\\n'",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " \"${1:-world}\"",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "`",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": ", which behaves consistently",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " and keeps normal output un",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "changed.",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "\n\n",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFEdXvMY9v1BZ6sZWQK",
+            "sessionUpdate": "agent_thought_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "mcp__hercules__ask_user"
+              }
+            },
+            "content": [],
+            "kind": "other",
+            "name": "mcp__hercules__ask_user",
+            "rawInput": {},
+            "sessionUpdate": "tool_call",
+            "status": "pending",
+            "title": "mcp__hercules__ask_user",
+            "toolCallId": "toolu_01N1FcajxwZhTQmMJFzLZwHg"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "mcp__hercules__ask_user"
+              }
+            },
+            "content": [],
+            "kind": "other",
+            "rawInput": {
+              "questions": [
+                {
+                  "header": "Scope",
+                  "multiSelect": false,
+                  "options": [
+                    {
+                      "description": "Only replace echo with printf. The default name 'world' and all other behaviour stay the same.",
+                      "label": "Just the printf swap"
+                    },
+                    {
+                      "description": "Also cover things like handling more than one name, a --help flag, or error handling. Say which in the note.",
+                      "label": "Something broader"
+                    }
+                  ],
+                  "question": "Should the change be just the swap from echo to printf, or do you want more? I recommend keeping it to this one change, since that's what you asked for."
+                }
+              ]
+            },
+            "sessionUpdate": "tool_call_update",
+            "title": "mcp__hercules__ask_user",
+            "toolCallId": "toolu_01N1FcajxwZhTQmMJFzLZwHg"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "id": 0,
+        "method": "session/request_permission",
+        "params": {
+          "_meta": {
+            "permission": {
+              "title": "mcp__hercules__ask_user",
+              "version": 1
+            }
+          },
+          "options": [
+            {
+              "kind": "allow_once",
+              "name": "Yes",
+              "optionId": "allow-once"
+            },
+            {
+              "kind": "allow_always",
+              "name": "Yes, and don't ask again for Ask User commands",
+              "optionId": "allow-with-updates"
+            },
+            {
+              "kind": "reject_once",
+              "name": "No",
+              "optionId": "reject"
+            }
+          ],
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "toolCall": {
+            "_meta": {
+              "claudeCode": {
+                "mcpServer": {
+                  "name": "hercules",
+                  "source": "dynamic"
+                },
+                "toolName": "mcp__hercules__ask_user"
+              }
+            },
+            "content": [],
+            "kind": "other",
+            "name": "mcp__hercules__ask_user",
+            "rawInput": {
+              "questions": [
+                {
+                  "header": "Scope",
+                  "multiSelect": false,
+                  "options": [
+                    {
+                      "description": "Only replace echo with printf. The default name 'world' and all other behaviour stay the same.",
+                      "label": "Just the printf swap"
+                    },
+                    {
+                      "description": "Also cover things like handling more than one name, a --help flag, or error handling. Say which in the note.",
+                      "label": "Something broader"
+                    }
+                  ],
+                  "question": "Should the change be just the swap from echo to printf, or do you want more? I recommend keeping it to this one change, since that's what you asked for."
+                }
+              ]
+            },
+            "status": "pending",
+            "title": "mcp__hercules__ask_user",
+            "toolCallId": "toolu_01N1FcajxwZhTQmMJFzLZwHg"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "_claude/model": "claude-opus-5-5"
+            },
+            "sessionUpdate": "usage_update",
+            "size": 200000,
+            "used": 23202
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "_claude/model": "claude-opus-5-5",
+              "_claude/rateLimit": {
+                "isUsingOverage": false,
+                "overageDisabledReason": "out_of_credits",
+                "overageStatus": "rejected",
+                "rateLimitType": "five_hour",
+                "resetsAt": 1790531400,
+                "status": "allowed",
+                "unifiedWindows": {
+                  "five_hour": {
+                    "resetsAt": 1790531400,
+                    "utilization": 0.11
+                  },
+                  "seven_day": {
+                    "resetsAt": 1790546400,
+                    "utilization": 0.26
+                  }
+                }
+              }
+            },
+            "sessionUpdate": "usage_update",
+            "size": 200000,
+            "used": 23202
+          }
+        }
+      }
+    },
+    {
+      "expectResponse": {
+        "id": 0
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "mcp__hercules__ask_user",
+                "toolResponse": [
+                  {
+                    "text": "{\"answers\":[{\"header\":\"Scope\",\"selected\":[\"Just the printf swap\"]}]}",
+                    "type": "text"
+                  }
+                ]
+              }
+            },
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolu_01N1FcajxwZhTQmMJFzLZwHg"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "claudeCode": {
+                "toolName": "mcp__hercules__ask_user"
+              }
+            },
+            "content": [
+              {
+                "content": {
+                  "text": "{\"answers\":[{\"header\":\"Scope\",\"selected\":[\"Just the printf swap\"]}]}",
+                  "type": "text"
+                },
+                "type": "content"
+              }
+            ],
+            "rawOutput": [
+              {
+                "text": "{\"answers\":[{\"header\":\"Scope\",\"selected\":[\"Just the printf swap\"]}]}",
+                "type": "text"
+              }
+            ],
+            "sessionUpdate": "tool_call_update",
+            "status": "completed",
+            "toolCallId": "toolu_01N1FcajxwZhTQmMJFzLZwHg"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "_claude/model": "claude-opus-5-5"
+            },
+            "sessionUpdate": "usage_update",
+            "size": 200000,
+            "used": 23390
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "Your answ",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "er sett",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "les the scope: the only",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " change is replacing `echo",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "` with `printf ",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "'Hello, %s!",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "\\n' \"${1:-",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "world}\"`. Norm",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "al output do",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "esn't change. The dif",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "ference is that",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " names contain",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "ing backslashes or star",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "ting with `-` will",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " now print ex",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "actly as typ",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "ed on",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " every system",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": ".\n\nI have no more",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " questions. Press **Gener",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": "ate Design Summary** in",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " the toolbar when you're",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "content": {
+              "text": " ready for the write-up.",
+              "type": "text"
+            },
+            "messageId": "msg_011CfUFGpn9T8VUyxnCCBUdg",
+            "sessionUpdate": "agent_message_chunk"
+          }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "_meta": {
+              "_claude/model": "claude-opus-5-5",
+              "_claude/origin": {
+                "kind": "human"
+              }
+            },
+            "cost": {
+              "amount": 0.15835139999999998,
+              "currency": "USD"
+            },
+            "sessionUpdate": "usage_update",
+            "size": 1000000,
+            "used": 23390
+          }
+        }
+      }
+    },
+    {
+      "respond": {
+        "result": {
+          "_meta": {
+            "quota": {
+              "model_usage": [
+                {
+                  "model": "claude-haiku-4-5-20251001",
+                  "token_count": {
+                    "cachedInputTokens": 0,
+                    "cachedWriteTokens": 0,
+                    "inputTokens": 2667,
+                    "outputTokens": 14,
+                    "reasoningOutputTokens": 0,
+                    "totalTokens": 2681
+                  }
+                },
+                {
+                  "model": "claude-opus-5-5",
+                  "token_count": {
+                    "cachedInputTokens": 50632,
+                    "cachedWriteTokens": 15003,
+                    "inputTokens": 6,
+                    "outputTokens": 1272,
+                    "reasoningOutputTokens": 0,
+                    "totalTokens": 66913
+                  }
+                }
+              ],
+              "token_count": {
+                "cachedInputTokens": 50632,
+                "cachedWriteTokens": 15003,
+                "inputTokens": 6,
+                "outputTokens": 1272,
+                "reasoningOutputTokens": 0,
+                "totalTokens": 66913
+              }
+            }
+          },
+          "stopReason": "end_turn",
+          "usage": {
+            "cachedReadTokens": 50632,
+            "cachedWriteTokens": 15003,
+            "inputTokens": 6,
+            "outputTokens": 1272,
+            "totalTokens": 66913
+          }
+        },
+        "to": "session/prompt"
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "8a6b0e2f-e575-4828-96db-82f1ac0887e6",
+          "update": {
+            "sessionUpdate": "session_info_update",
+            "title": "greet.sh improvement suggestion",
+            "updatedAt": "2026-09-27T16:18:39.802Z"
+          }
+        }
+      }
+    }
+  ]
+}

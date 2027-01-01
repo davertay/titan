@@ -1,0 +1,16 @@
+{
+  "description": "An agent that only speaks a later protocol version.",
+  "steps": [
+    { "expectRequest": { "method": "initialize" } },
+    {
+      "respond": {
+        "to": "initialize",
+        "result": {
+          "protocolVersion": 2,
+          "agentCapabilities": { "loadSession": true, "sessionCapabilities": { "resume": {}, "additionalDirectories": {} } },
+          "authMethods": []
+        }
+      }
+    }
+  ]
+}

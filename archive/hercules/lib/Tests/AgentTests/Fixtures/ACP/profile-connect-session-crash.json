@@ -1,0 +1,50 @@
+{
+  "description": "An agent that completes the handshake but dies opening a Session.",
+  "steps": [
+    {
+      "expectRequest": {
+        "method": "initialize",
+        "params": {
+          "protocolVersion": 1,
+          "clientCapabilities": {
+            "terminal": false
+          },
+          "clientInfo": {
+            "name": "hercules"
+          }
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "initialize",
+        "result": {
+          "protocolVersion": 1,
+          "agentCapabilities": {
+            "loadSession": false,
+            "sessionCapabilities": {
+              "resume": {},
+              "additionalDirectories": {}
+            }
+          },
+          "agentInfo": {
+            "name": "fake-agent",
+            "version": "0.0.0"
+          },
+          "authMethods": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/new"
+      }
+    },
+    {
+      "exit": {
+        "status": 1,
+        "stderr": "Opening session\nError: spawn claude ENOENT"
+      }
+    }
+  ]
+}

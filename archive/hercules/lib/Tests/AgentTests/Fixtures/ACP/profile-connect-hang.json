@@ -1,0 +1,7 @@
+{
+  "description": "An agent that never answers the handshake.",
+  "steps": [
+    { "expectRequest": { "method": "initialize" } },
+    { "hang": {} }
+  ]
+}

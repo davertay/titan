@@ -1,0 +1,7 @@
+{
+  "description": "Crashes while a request is outstanding.",
+  "steps": [
+    { "expectRequest": { "method": "initialize" } },
+    { "exit": { "status": 3, "stderr": "fake agent crashed" } }
+  ]
+}

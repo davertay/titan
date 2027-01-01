@@ -1,0 +1,25 @@
+{
+  "description": "The agent streams two updates, then answers the request they belong to.",
+  "steps": [
+    { "expectRequest": { "method": "session/prompt" } },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "session-1",
+          "update": { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Hel" } }
+        }
+      }
+    },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "session-1",
+          "update": { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "lo" } }
+        }
+      }
+    },
+    { "respond": { "to": "session/prompt", "result": { "stopReason": "end_turn" } } }
+  ]
+}

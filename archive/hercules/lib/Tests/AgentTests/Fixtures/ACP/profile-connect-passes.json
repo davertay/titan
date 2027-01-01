@@ -1,0 +1,253 @@
+{
+  "description": "An agent with every capability Hercules needs: session resume and extra directories. Its Session offers a model option, beside options of other categories. Connecting puts the Session on each model in turn, and the agent answers each with no options. Then it puts the Session back on its default model, and answers the connect's prompt.",
+  "steps": [
+    {
+      "expectRequest": {
+        "method": "initialize",
+        "params": {
+          "protocolVersion": 1,
+          "clientCapabilities": {
+            "terminal": false
+          },
+          "clientInfo": {
+            "name": "hercules"
+          }
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "initialize",
+        "result": {
+          "protocolVersion": 1,
+          "agentCapabilities": {
+            "loadSession": false,
+            "sessionCapabilities": {
+              "resume": {},
+              "additionalDirectories": {}
+            }
+          },
+          "agentInfo": {
+            "name": "fake-agent",
+            "version": "0.0.0"
+          },
+          "authMethods": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/new",
+        "params": {
+          "mcpServers": []
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/new",
+        "result": {
+          "sessionId": "profile-connect-session",
+          "configOptions": [
+            {
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "default",
+              "options": [
+                {
+                  "value": "default",
+                  "name": "Manual"
+                },
+                {
+                  "value": "plan",
+                  "name": "Plan"
+                }
+              ]
+            },
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "opus",
+              "description": "AI model to use",
+              "options": [
+                {
+                  "value": "default",
+                  "name": "Default (recommended)",
+                  "description": "Opus"
+                },
+                {
+                  "value": "opus",
+                  "name": "Opus 5.5"
+                },
+                {
+                  "value": "claude-fable-5-1[1m]",
+                  "name": "Fable 5.1",
+                  "description": "Requires usage credits"
+                },
+                {
+                  "value": "sonnet",
+                  "name": "Sonnet 5"
+                },
+                {
+                  "value": "haiku",
+                  "name": "Haiku 4.5"
+                }
+              ]
+            },
+            {
+              "id": "effort",
+              "name": "Effort",
+              "category": "thought_level",
+              "type": "select",
+              "currentValue": "high",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/set_config_option",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "configId": "model",
+          "value": "default"
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/set_config_option",
+        "result": {
+          "configOptions": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/set_config_option",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "configId": "model",
+          "value": "opus"
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/set_config_option",
+        "result": {
+          "configOptions": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/set_config_option",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "configId": "model",
+          "value": "claude-fable-5-1[1m]"
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/set_config_option",
+        "result": {
+          "configOptions": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/set_config_option",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "configId": "model",
+          "value": "sonnet"
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/set_config_option",
+        "result": {
+          "configOptions": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/set_config_option",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "configId": "model",
+          "value": "haiku"
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/set_config_option",
+        "result": {
+          "configOptions": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/set_config_option",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "configId": "model",
+          "value": "opus"
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/set_config_option",
+        "result": {
+          "configOptions": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Reply with the single word OK"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/prompt",
+        "result": {
+          "stopReason": "end_turn"
+        }
+      }
+    }
+  ]
+}

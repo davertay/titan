@@ -1,0 +1,90 @@
+{
+  "description": "An agent that opens a Session but isn't logged in, so it answers the connect's prompt with ACP's auth_required error.",
+  "steps": [
+    {
+      "expectRequest": {
+        "method": "initialize",
+        "params": {
+          "protocolVersion": 1,
+          "clientCapabilities": {
+            "terminal": false
+          },
+          "clientInfo": {
+            "name": "hercules"
+          }
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "initialize",
+        "result": {
+          "protocolVersion": 1,
+          "agentCapabilities": {
+            "loadSession": false,
+            "sessionCapabilities": {
+              "resume": {},
+              "additionalDirectories": {}
+            }
+          },
+          "agentInfo": {
+            "name": "fake-agent",
+            "version": "0.0.0"
+          },
+          "authMethods": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/new"
+      }
+    },
+    {
+      "respond": {
+        "to": "session/new",
+        "result": {
+          "sessionId": "profile-connect-session",
+          "configOptions": [
+            {
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "default",
+              "options": [
+                {
+                  "value": "default",
+                  "name": "Manual"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Reply with the single word OK"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/prompt",
+        "error": {
+          "code": -32000,
+          "message": "Authentication required"
+        }
+      }
+    }
+  ]
+}

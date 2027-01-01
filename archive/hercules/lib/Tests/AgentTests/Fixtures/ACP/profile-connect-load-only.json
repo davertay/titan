@@ -1,0 +1,171 @@
+{
+  "description": "An agent that can load but not resume a session, which is enough. Its model option groups its models. Connecting puts the Session on each model in turn, and the agent answers each with no options. Then it puts the Session back on its default model, and answers the connect's prompt.",
+  "steps": [
+    {
+      "expectRequest": {
+        "method": "initialize",
+        "params": {
+          "protocolVersion": 1
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "initialize",
+        "result": {
+          "protocolVersion": 1,
+          "agentCapabilities": {
+            "loadSession": true,
+            "sessionCapabilities": {
+              "additionalDirectories": {}
+            }
+          },
+          "authMethods": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/new"
+      }
+    },
+    {
+      "respond": {
+        "to": "session/new",
+        "result": {
+          "sessionId": "profile-connect-session",
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "gpt-6-luna",
+              "options": [
+                {
+                  "group": "frontier",
+                  "name": "Frontier",
+                  "options": [
+                    {
+                      "value": "gpt-6-luna",
+                      "name": "GPT-6 Luna",
+                      "description": "Most capable"
+                    },
+                    {
+                      "value": "gpt-5.6-terra",
+                      "name": "GPT-5.6 Terra"
+                    }
+                  ]
+                },
+                {
+                  "group": "older",
+                  "name": "Older",
+                  "options": [
+                    {
+                      "value": "gpt-5.5",
+                      "name": "GPT-5.5"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/set_config_option",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "configId": "model",
+          "value": "gpt-6-luna"
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/set_config_option",
+        "result": {
+          "configOptions": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/set_config_option",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "configId": "model",
+          "value": "gpt-5.6-terra"
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/set_config_option",
+        "result": {
+          "configOptions": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/set_config_option",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "configId": "model",
+          "value": "gpt-5.5"
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/set_config_option",
+        "result": {
+          "configOptions": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/set_config_option",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "configId": "model",
+          "value": "gpt-6-luna"
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/set_config_option",
+        "result": {
+          "configOptions": []
+        }
+      }
+    },
+    {
+      "expectRequest": {
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Reply with the single word OK"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "respond": {
+        "to": "session/prompt",
+        "result": {
+          "stopReason": "end_turn"
+        }
+      }
+    }
+  ]
+}

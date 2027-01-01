@@ -1,0 +1,8 @@
+{
+  "description": "Answers a request with a line that isn't JSON, then stops responding.",
+  "steps": [
+    { "expectRequest": { "method": "initialize" } },
+    { "sendRaw": "this is not json" },
+    { "hang": {} }
+  ]
+}

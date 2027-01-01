@@ -1,0 +1,7 @@
+{
+  "description": "An adapter that dies during the handshake, as a Node adapter missing a dependency does.",
+  "steps": [
+    { "expectRequest": { "method": "initialize" } },
+    { "exit": { "status": 1, "stderr": "Starting adapter\nError: Cannot find module '@anthropic-ai/claude-agent-sdk'" } }
+  ]
+}

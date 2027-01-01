@@ -1,0 +1,7 @@
+{
+  "description": "An agent that answers the handshake with an error.",
+  "steps": [
+    { "expectRequest": { "method": "initialize" } },
+    { "respond": { "to": "initialize", "error": { "code": -32603, "message": "Config file is invalid" } } }
+  ]
+}

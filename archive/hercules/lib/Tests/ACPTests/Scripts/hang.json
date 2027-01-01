@@ -1,0 +1,7 @@
+{
+  "description": "Stops responding mid-prompt and doesn't exit when its input closes.",
+  "steps": [
+    { "expectRequest": { "method": "session/prompt" } },
+    { "hang": {} }
+  ]
+}

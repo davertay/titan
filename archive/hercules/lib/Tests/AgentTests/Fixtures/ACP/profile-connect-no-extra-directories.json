@@ -1,0 +1,28 @@
+{
+  "description": "An agent that resumes sessions but doesn't take extra directories, which isn't needed. Connecting opens a Session without them and the agent answers the connect's prompt.",
+  "steps": [
+    { "expectRequest": { "method": "initialize", "params": { "protocolVersion": 1 } } },
+    {
+      "respond": {
+        "to": "initialize",
+        "result": {
+          "protocolVersion": 1,
+          "agentCapabilities": { "loadSession": true, "sessionCapabilities": { "resume": {} } },
+          "authMethods": []
+        }
+      }
+    },
+    { "expectRequest": { "method": "session/new", "params": { "additionalDirectories": null } } },
+    { "respond": { "to": "session/new", "result": { "sessionId": "profile-connect-session" } } },
+    {
+      "expectRequest": {
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "profile-connect-session",
+          "prompt": [{ "type": "text", "text": "Reply with the single word OK" }]
+        }
+      }
+    },
+    { "respond": { "to": "session/prompt", "result": { "stopReason": "end_turn" } } }
+  ]
+}

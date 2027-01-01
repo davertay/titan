@@ -30,6 +30,10 @@ Read the `AGENTS.md` in `daemon/`, `host/` or `features/` before working in that
 
 `core/` must not gain external dependencies for the daemon's sake: the app should never resolve Hummingbird or SwiftNIO.
 
+## Hercules
+
+Titan (this project) is a re-imagining of the original Hercules project from which we are borrowing both ideas and source code. A copy is archived here at `archive/hercules` as a read-only reference. Any code we want to reuse should be copied over into the relevant location in the main project.
+
 ## Tokens
 
 Never log or print a token, or include one in an error message.

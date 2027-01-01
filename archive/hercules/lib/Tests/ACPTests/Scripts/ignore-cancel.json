@@ -1,0 +1,25 @@
+{
+  "description": "Keeps working through a session/cancel and never answers the prompt.",
+  "steps": [
+    { "expectRequest": { "method": "session/prompt", "params": { "sessionId": "session-1" } } },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "session-1",
+          "update": { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Working" } }
+        }
+      }
+    },
+    { "expectNotification": { "method": "session/cancel", "params": { "sessionId": "session-1" } } },
+    {
+      "notify": {
+        "method": "session/update",
+        "params": {
+          "sessionId": "session-1",
+          "update": { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Still working" } }
+        }
+      }
+    }
+  ]
+}

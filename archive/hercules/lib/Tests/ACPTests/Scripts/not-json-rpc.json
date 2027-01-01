@@ -1,0 +1,8 @@
+{
+  "description": "Answers a request with JSON that isn't a JSON-RPC 2.0 message, then stops responding.",
+  "steps": [
+    { "expectRequest": { "method": "initialize" } },
+    { "sendRaw": "{\"id\":0,\"result\":{}}" },
+    { "hang": {} }
+  ]
+}
