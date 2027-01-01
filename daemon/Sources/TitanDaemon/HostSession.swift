@@ -16,6 +16,15 @@ actor HostSession: AgentSession {
     case ended(reason: String)
   }
 
+  private enum Connection {
+    case awaited
+    case open(commands: AsyncStream<DaemonMessage>.Continuation)
+    /// The host's side ended it.
+    case lost
+    /// The session's end closed it.
+    case closed
+  }
+
   nonisolated let id: String
   private let clock: any Clock<Duration>
   /// Carries the session ID.
@@ -23,8 +32,7 @@ actor HostSession: AgentSession {
   private let onEnd: @Sendable () -> Void
   private let starting = AsyncThrowingStream<Never, any Error>.makeStream()
   private var state = State.waitingForHost
-  private var lostConnection = false
-  private var commands: AsyncStream<DaemonMessage>.Continuation?
+  private var connection = Connection.awaited
   private var commandCount = 0
   private var endWaiters: [CheckedContinuation<Void, Never>] = []
   private var startLimits: [Task<Void, any Error>] = []
@@ -87,12 +95,9 @@ actor HostSession: AgentSession {
       throw refusal
     }
     guard registration.sessionId == id else { throw .wrongSession }
-    switch state {
-    case .waitingForHost: break
-    case .starting, .idle, .runningTurn: throw .alreadyConnected
-    case .ended: throw .sessionEnded
-    }
-    self.commands = commands
+    if hasEnded { throw .sessionEnded }
+    guard case .awaited = connection else { throw .alreadyConnected }
+    connection = .open(commands: commands)
     state = .starting(commandID: issue(.startSession))
   }
 
@@ -123,8 +128,8 @@ actor HostSession: AgentSession {
 
   /// Must not be called for a connection that `register` refused.
   func connectionLost(reason: String) {
-    if hasEnded { return }
-    lostConnection = true
+    guard case .open = connection else { return }
+    connection = .lost
     if case .starting = state {
       limitStart(to: Self.exitCodeLimit) { _ in reason }
     } else {
@@ -140,7 +145,7 @@ actor HostSession: AgentSession {
     stopHost()
     onEnd()
     logger.info("Session ended", metadata: ["reason": "\(reason)"])
-    commands?.finish()
+    closeConnection()
     starting.continuation.finish(throwing: AgentSessionError.startFailed(reason: reason))
     if case .runningTurn(_, let turn) = previous {
       turn.finish(throwing: AgentSessionError.ended(reason: reason))
@@ -153,6 +158,16 @@ actor HostSession: AgentSession {
     if case .ended = state { true } else { false }
   }
 
+  private var hasLostConnection: Bool {
+    if case .lost = connection { true } else { false }
+  }
+
+  private func closeConnection() {
+    guard case .open(let commands) = connection else { return }
+    connection = .closed
+    commands.finish()
+  }
+
   private func watch(_ host: any RunningHost) {
     self.host = host
     // The session can end while its host is still being launched.
@@ -160,7 +175,7 @@ actor HostSession: AgentSession {
     Task {
       let exit = await host.waitUntilExit()
       // A dying host can lose its connection first, which already ends the session.
-      let isUnexpected = !hasEnded || lostConnection
+      let isUnexpected = !hasEnded || hasLostConnection
       logger.log(level: isUnexpected ? .warning : .info, "Host exited", metadata: ["reason": "\(exit.reason)"])
       end(reason: exit.reason)
     }
@@ -190,7 +205,9 @@ actor HostSession: AgentSession {
   func issue(_ command: HostCommand) -> String {
     commandCount += 1
     let commandID = "c\(commandCount)"
-    commands?.yield(.command(.init(id: commandID, command: command)))
+    if case .open(let commands) = connection {
+      commands.yield(.command(.init(id: commandID, command: command)))
+    }
     return commandID
   }
 
