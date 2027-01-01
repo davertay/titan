@@ -16,9 +16,9 @@ struct MessageTests {
     ),
     (
       #"{"command":{"content":{"list":[1,null],"type":"x"},"type":"note.add"},"id":"c1","type":"command"}"#,
-      .command(.init(id: "c1", command: .feature(.init(name: "note.add", content: ["type": "x", "list": [1, nil]]))))
+      .command(.init(id: "c1", command: .featureCommand(.init(name: "note.add", content: ["type": "x", "list": [1, nil]]))))
     ),
-    (#"{"command":{"type":"later"},"id":"c1","type":"command"}"#, .command(.init(id: "c1", command: .feature(.init(name: "later", content: nil))))),
+    (#"{"command":{"type":"later"},"id":"c1","type":"command"}"#, .command(.init(id: "c1", command: .featureCommand(.init(name: "later", content: nil))))),
     (#"{"id":"c1","type":"later"}"#, .unknown(type: "later", id: "c1")),
     (#"{"type":"later"}"#, .unknown(type: "later", id: nil)),
   ])

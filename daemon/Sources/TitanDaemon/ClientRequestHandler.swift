@@ -53,12 +53,12 @@ struct ClientRequestHandler: Sendable {
       await startSession(id: command.id)
     case .sendPrompt(let prompt):
       try await runTurn(prompt, id: command.id, send: send)
-    case .feature(let feature):
-      await run(feature, id: command.id)
+    case .featureCommand(let featureCommand):
+      await run(featureCommand, id: command.id)
     }
   }
 
-  private func run(_ command: ClientCommand.Feature, id: String) async -> ClientReply {
+  private func run(_ command: ClientCommand.FeatureCommand, id: String) async -> ClientReply {
     do {
       return .reply(.init(id: id, result: .commandAccepted(try await commands.run(command, id: id))))
     } catch let refusal as CommandRefusal {
@@ -74,7 +74,7 @@ struct ClientRequestHandler: Sendable {
     }
   }
 
-  private func failure(of command: ClientCommand.Feature, id: String, error: any Error) -> ClientReply {
+  private func failure(of command: ClientCommand.FeatureCommand, id: String, error: any Error) -> ClientReply {
     logger.error("A command failed", metadata: ["command": "\(command.name)", "commandID": "\(id)", "reason": "\(error)"])
     return .error(.init(id: id, code: .commandFailed, message: "The command failed and changed nothing. The daemon's log has the reason."))
   }

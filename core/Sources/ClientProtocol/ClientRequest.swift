@@ -90,7 +90,7 @@ public enum ClientCommand: Codable, Hashable, Sendable {
   /// Any number of `update` messages come before the final one.
   case sendPrompt(Prompt)
   /// A command that a feature defines, or one that this version doesn't know.
-  case feature(Feature)
+  case featureCommand(FeatureCommand)
 
   /// No feature's command can have one of these names.
   public static let reservedNames = Set(ReservedName.allCases.map(\.rawValue))
@@ -115,7 +115,7 @@ public enum ClientCommand: Codable, Hashable, Sendable {
     }
   }
 
-  public struct Feature: Codable, Hashable, Sendable {
+  public struct FeatureCommand: Codable, Hashable, Sendable {
     public var name: String
     /// The command itself. `null` if the message has none.
     public var content: JSONValue
@@ -152,7 +152,7 @@ public enum ClientCommand: Codable, Hashable, Sendable {
     switch ReservedName(rawValue: try container.decode(String.self, forKey: .type)) {
     case .startSession: self = .startSession
     case .sendPrompt: self = .sendPrompt(try Prompt(from: decoder))
-    case nil: self = .feature(try Feature(from: decoder))
+    case nil: self = .featureCommand(try FeatureCommand(from: decoder))
     }
   }
 
@@ -164,7 +164,7 @@ public enum ClientCommand: Codable, Hashable, Sendable {
     case .sendPrompt(let prompt):
       try container.encode(ReservedName.sendPrompt.rawValue, forKey: .type)
       try prompt.encode(to: encoder)
-    case .feature(let command):
+    case .featureCommand(let command):
       try command.encode(to: encoder)
     }
   }

@@ -26,12 +26,12 @@ public struct CommandRunner: Sendable {
   /// Like the other `run`, for a command as a client sent it. Returns the result as JSON.
   ///
   /// Throws a `CommandRunnerError`, and saves nothing, if the command is unknown or unreadable, or if its ID belongs to a different command.
-  public func run(_ command: ClientCommand.Feature, id: String) async throws -> JSONValue {
+  public func run(_ command: ClientCommand.FeatureCommand, id: String) async throws -> JSONValue {
     guard let handler = handlers[command.name] else { throw CommandRunnerError.unknownCommand(command.name) }
     return try await run(command, as: handler.commandType, id: id)
   }
 
-  private func run<Command: DaemonCommand>(_ command: ClientCommand.Feature, as type: Command.Type, id: String) async throws -> JSONValue {
+  private func run<Command: DaemonCommand>(_ command: ClientCommand.FeatureCommand, as type: Command.Type, id: String) async throws -> JSONValue {
     guard let decoded = try? command.content.decoded(as: type) else { throw CommandRunnerError.unreadableCommand(command.name) }
     return try JSONValue(encoding: await run(decoded, id: id))
   }

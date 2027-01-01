@@ -189,8 +189,8 @@ final class ClientCommandTests {
 
 extension URLSessionWebSocketTask {
   fileprivate func send(_ command: Say, id: String) async throws -> String {
-    let feature = ClientCommand.Feature(name: Say.name, content: try JSONValue(encoding: command))
-    let request = ClientRequest.command(.init(id: id, command: .feature(feature)))
+    let featureCommand = ClientCommand.FeatureCommand(name: Say.name, content: try JSONValue(encoding: command))
+    let request = ClientRequest.command(.init(id: id, command: .featureCommand(featureCommand)))
     return try await exchange(String(decoding: JSONEncoder().encode(request), as: UTF8.self))
   }
 
