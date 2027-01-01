@@ -1,4 +1,5 @@
 import ClientProtocol
+import DaemonStore
 import Foundation
 import Logging
 import ServiceLifecycle
@@ -8,16 +9,19 @@ public struct Daemon: Service {
   public static let version = "0.1.0"
   public static let hostExecutableVariable = HostExecutable.variable
 
+  private let database: DaemonDatabase
   private let services: [any Service]
   private let logger: Logger
 
   /// Logs a warning if there is no host to launch, and then refuses to start sessions.
   ///
   /// - Parameters:
+  ///   - database: Closed when the daemon stops.
   ///   - environment: Says where the host is. Hosts inherit it, except for variables starting with `TITAN_`.
   ///   - onRunning: Called with the port once clients and hosts can connect.
   public init(
     settings: ConnectionSettings,
+    database: DaemonDatabase,
     environment: [String: String],
     logger: Logger,
     onRunning: @escaping @Sendable (Int) async -> Void = { _ in }
@@ -36,7 +40,7 @@ public struct Daemon: Service {
       logger.warning("Can't start sessions", metadata: ["reason": "\(error.localizedDescription)"])
       launcher = UnavailableSessionLauncher(error: error)
     }
-    self.init(settings: settings, hostTokens: hostTokens, launcher: launcher, logger: logger) {
+    self.init(settings: settings, database: database, hostTokens: hostTokens, launcher: launcher, logger: logger) {
       port.set($0)
       await onRunning($0)
     }
@@ -44,6 +48,7 @@ public struct Daemon: Service {
 
   init(
     settings: ConnectionSettings,
+    database: DaemonDatabase,
     hostTokens: any HostTokenStoring,
     launcher: any AgentSessionLaunching,
     logger: Logger,
@@ -51,6 +56,7 @@ public struct Daemon: Service {
   ) {
     let connections = ConnectionCounter()
     let sessions = RunningSessions(launcher: launcher)
+    self.database = database
     self.logger = logger
     let requests = UnansweredRequests()
     // Services stop in reverse order: clients stay connected until they have the errors of the turns that shutdown fails.
@@ -75,6 +81,13 @@ public struct Daemon: Service {
 
   /// Runs until the surrounding service group shuts down.
   public func run() async throws {
+    defer {
+      do {
+        try database.close()
+      } catch {
+        logger.error("Can't close the database", metadata: ["reason": "\(error.localizedDescription)"])
+      }
+    }
     try await ServiceGroup(services: services, logger: logger).run()
   }
 }

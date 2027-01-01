@@ -15,6 +15,7 @@ let package = Package(
     .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.1"),
     .package(url: "https://github.com/hummingbird-project/hummingbird.git", exact: "2.30.0"),
     .package(url: "https://github.com/hummingbird-project/hummingbird-websocket.git", exact: "2.8.2"),
+    .package(url: "https://github.com/pointfreeco/sqlite-data.git", exact: "1.13.0"),
     .package(url: "https://github.com/pointfreeco/swift-custom-dump.git", exact: "1.5.0"),
     .package(url: "https://github.com/pointfreeco/swift-dependencies.git", exact: "1.12.0"),
     .package(url: "https://github.com/pointfreeco/xctest-dynamic-overlay", exact: "1.13.1"),
@@ -31,8 +32,23 @@ let package = Package(
     ),
 
     .target(
+      name: "DaemonStore",
+      dependencies: [
+        .product(name: "SQLiteData", package: "sqlite-data")
+      ]
+    ),
+    .testTarget(
+      name: "DaemonStoreTests",
+      dependencies: [
+        "DaemonStore",
+        .product(name: "SQLiteData", package: "sqlite-data"),
+      ]
+    ),
+
+    .target(
       name: "TitanDaemon",
       dependencies: [
+        "DaemonStore",
         "HostProtocol",
         .product(name: "ClientProtocol", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
@@ -50,6 +66,7 @@ let package = Package(
     .executableTarget(
       name: "titand",
       dependencies: [
+        "DaemonStore",
         "TitanDaemon",
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
         .product(name: "ClientProtocol", package: "core"),
@@ -68,6 +85,7 @@ let package = Package(
     .testTarget(
       name: "TitanDaemonTests",
       dependencies: [
+        "DaemonStore",
         "HostProtocol",
         "TitanDaemon",
         "titanctl",

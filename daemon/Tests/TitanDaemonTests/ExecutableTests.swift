@@ -1,6 +1,7 @@
 import ClientProtocol
 import CustomDump
 import DaemonClient
+import DaemonStore
 import DependenciesTestSupport
 import Foundation
 import Testing
@@ -162,6 +163,87 @@ struct ExecutableTests {
     }
   }
 
+  @Test
+  func killedTitandCanRestartOnSameDatabase() async throws {
+    try await withTemporaryFolder { folder in
+      let database = folder.appending(path: "daemon.sqlite")
+      // A host that ignores the lost connection outlives the daemon.
+      let script = try HostScript(HostScript.ignoringSIGTERM)
+      let port = try freePort()
+      var environment = testEnvironment(port: port, host: script.url)
+      environment["TITAN_DATABASE"] = database.path
+      environment["PATH"] = "/usr/bin:/bin"
+      let first = try await startTitand(port: port, environment: environment)
+      let prompt = try Executable("titanctl", ["prompt", "hi"], environment: testEnvironment(port: port))
+      var hosts: [Int32] = []
+      while hosts.isEmpty {
+        try await Task.sleep(for: .milliseconds(20))
+        hosts = try childProcesses(of: first.pid)
+      }
+      defer { hosts.forEach { kill($0, SIGKILL) } }
+
+      first.signal(SIGKILL)
+      #expect(await first.exitStatus() == -SIGKILL)
+      #expect(await prompt.exitStatus() == 1)
+      #expect(hosts.allSatisfy(processExists))
+
+      let secondPort = try freePort()
+      environment["TITAN_PORT"] = "\(secondPort)"
+      let second = try await startTitand(port: secondPort, environment: environment)
+      second.signal(SIGTERM)
+      #expect(await second.exitStatus() == 0)
+    }
+  }
+
+  @Test
+  func titandRefusesDatabaseOfRunningDaemon() async throws {
+    try await withTemporaryFolder { folder in
+      let database = folder.appending(path: "daemon.sqlite").path
+      let port = try freePort()
+      let environment = testEnvironment(port: port).merging(["TITAN_DATABASE": database]) { $1 }
+      let first = try await startTitand(port: port, environment: environment)
+
+      let second = try Executable("titand", environment: environment.merging(["TITAN_PORT": "\(try freePort())"]) { $1 })
+      #expect(await second.exitStatus() == 1)
+      #expect(second.output().stderr.contains("Error: \(DaemonDatabaseError.inUse(path: database).localizedDescription)"))
+
+      first.signal(SIGTERM)
+      #expect(await first.exitStatus() == 0)
+    }
+  }
+
+  @Test
+  func titandKeepsFileThatIsNotDatabase() async throws {
+    try await withTemporaryFolder { folder in
+      let file = folder.appending(path: "notes.txt")
+      let contents = Data(String(repeating: "Not a database. ", count: 100).utf8)
+      try contents.write(to: file)
+      let environment = testEnvironment(port: try freePort()).merging(["TITAN_DATABASE": file.path]) { $1 }
+      let titand = try Executable("titand", environment: environment)
+      #expect(await titand.exitStatus() == 1)
+      #expect(titand.output().stderr.contains("Error: Can't open the database \(file.path): "))
+      #expect(try Data(contentsOf: file) == contents)
+    }
+  }
+
+  @Test
+  func titandCreatesDatabaseInHomeFolder() async throws {
+    try await withTemporaryFolder { home in
+      let port = try freePort()
+      let environment = testEnvironment(port: port).merging(["CFFIXED_USER_HOME": home.path]) { $1 }
+      let titand = try await startTitand(port: port, environment: environment)
+      let database = home.appending(path: "Library/Application Support/Titan/daemon.sqlite").path
+      #expect(FileManager.default.fileExists(atPath: database))
+      titand.signal(SIGTERM)
+      #expect(await titand.exitStatus() == 0)
+
+      let help = try Executable("titand", ["--help"], environment: environment)
+      #expect(await help.exitStatus() == 0)
+      let text = help.output().stdout
+      #expect(text.contains("TITAN_DATABASE"))
+    }
+  }
+
   @Test(arguments: [
     (0, "0s"),
     (192, "3m 12s"),
@@ -170,6 +252,13 @@ struct ExecutableTests {
   func formatsUptime(seconds: Int, text: String) {
     let status = DaemonStatus(version: "0.1.0", pid: 1, uptime: seconds, clients: 1, hosts: 0)
     #expect(StatusText(status).description.contains("Uptime    \(text)\n"))
+  }
+
+  private func withTemporaryFolder(_ body: (URL) async throws -> Void) async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try await body(folder)
   }
 
   private func expectFailure(_ arguments: [String], environment: [String: String], message: String) async throws {

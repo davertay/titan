@@ -8,9 +8,10 @@ func testEnvironment(port: Int, host: URL? = nil) -> [String: String] {
 }
 
 /// A built program running as a child process. It is killed if the test drops it.
-/// Its home folder doesn't exist unless the environment sets one, so it can't find the user's real token file.
+/// Unless the environment sets a home folder, it gets its own, so it can't find the user's real files. That folder is deleted with it.
 final class Executable: Sendable {
   private let process = Process()
+  private let temporaryHome = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   private let stdout = Pipe()
   private let stderr = Pipe()
   private let exited: AsyncStream<Int32>
@@ -18,8 +19,7 @@ final class Executable: Sendable {
   init(_ name: String, _ arguments: [String] = [], environment: [String: String]) throws {
     process.executableURL = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appending(path: name)
     process.arguments = arguments
-    let missingHome = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).path
-    process.environment = environment.merging(["CFFIXED_USER_HOME": missingHome]) { given, _ in given }
+    process.environment = environment.merging(["CFFIXED_USER_HOME": temporaryHome.path]) { given, _ in given }
     process.standardOutput = stdout
     process.standardError = stderr
     let (exited, continuation) = AsyncStream<Int32>.makeStream()
@@ -33,7 +33,11 @@ final class Executable: Sendable {
   }
 
   deinit {
-    if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+    if process.isRunning {
+      kill(process.processIdentifier, SIGKILL)
+      process.waitUntilExit()
+    }
+    try? FileManager.default.removeItem(at: temporaryHome)
   }
 
   var pid: Int32 { process.processIdentifier }

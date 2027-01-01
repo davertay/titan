@@ -1,4 +1,6 @@
 import ClientProtocol
+import DaemonStore
+import Foundation
 import Logging
 import ServiceLifecycle
 
@@ -15,8 +17,8 @@ func withDaemon<Result: Sendable>(
   logger: Logger = noOpLogger,
   _ body: (Int) async throws -> Result
 ) async throws -> Result {
-  try await withRunningDaemon(logger: logger) { settings, onRunning in
-    Daemon(settings: settings, hostTokens: hostTokens, launcher: launcher, logger: logger, onRunning: onRunning)
+  try await withRunningDaemon(logger: logger) { settings, database, onRunning in
+    Daemon(settings: settings, database: database, hostTokens: hostTokens, launcher: launcher, logger: logger, onRunning: onRunning)
   } body: { port in
     try await body(port)
   }
@@ -28,21 +30,24 @@ func withDaemon<Result: Sendable>(
   logger: Logger,
   _ body: (Int) async throws -> Result
 ) async throws -> Result {
-  try await withRunningDaemon(logger: logger) { settings, onRunning in
-    Daemon(settings: settings, environment: environment, logger: logger, onRunning: onRunning)
+  try await withRunningDaemon(logger: logger) { settings, database, onRunning in
+    Daemon(settings: settings, database: database, environment: environment, logger: logger, onRunning: onRunning)
   } body: { port in
     try await body(port)
   }
 }
 
-/// `makeDaemon` must use the settings and callback it is given.
+/// `makeDaemon` must use the settings, throwaway database and callback it is given.
 private func withRunningDaemon<Result: Sendable>(
   logger: Logger,
-  makeDaemon: (ConnectionSettings, @escaping @Sendable (Int) async -> Void) -> Daemon,
+  makeDaemon: (ConnectionSettings, DaemonDatabase, @escaping @Sendable (Int) async -> Void) -> Daemon,
   body: (Int) async throws -> Result
 ) async throws -> Result {
   let (ports, continuation) = AsyncStream<Int>.makeStream()
-  let daemon = makeDaemon(ConnectionSettings(port: 0, token: testToken)) { continuation.yield($0) }
+  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let database = try DaemonDatabase(file: DatabaseFile(url: folder.appending(path: "daemon.sqlite")))
+  let daemon = makeDaemon(ConnectionSettings(port: 0, token: testToken), database) { continuation.yield($0) }
   let group = ServiceGroup(services: [daemon], logger: logger)
   let running = Task {
     defer { continuation.finish() }
