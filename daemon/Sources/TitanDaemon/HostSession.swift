@@ -30,7 +30,7 @@ actor HostSession: AgentSession {
 
   nonisolated let id: String
   private let store: any HostMessageSaving
-  private let clock: any Clock<Duration>
+  nonisolated let clock: any Clock<Duration>
   /// Makes command IDs. A counter would repeat IDs after the daemon restarts, and the host would ignore those commands.
   private let uuid: UUIDGenerator
   /// Carries the session ID.

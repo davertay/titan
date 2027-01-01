@@ -350,7 +350,7 @@ struct HostSessionTests {
         try await host.register(sessionID: session.id)
         _ = try await host.nextResume()
       }
-      await clock.advance(by: .seconds(3600))
+      try await host.exchangeHeartbeats(40, on: clock)
       _ = try await session.send("hi")
       #expect(try await host.nextPrompt().text == "hi")
     }
@@ -464,16 +464,73 @@ struct HostSessionTests {
   }
 
   @Test
-  func startedSessionHasNoTimeLimit() async throws {
+  func heartbeatsKeepQuietHostConnected() async throws {
     let clock = TestClock()
     try await withHosts(clock: clock) { hosts in
       let (session, host) = try await hosts.startSession()
-      await clock.advance(by: .seconds(3600))
+      try await host.exchangeHeartbeats(40, on: clock)
       let events = try await session.send("hi")
       let (_, command) = try await host.nextPrompt()
-      await clock.advance(by: .seconds(3600))
+      try await host.exchangeHeartbeats(40, on: clock)
       try await host.send(.turnEnd(.init(reason: .completed)), answering: command)
       #expect(try await Self.collect(events) == [])
+      #expect(hosts.log.warnings == [])
+    }
+  }
+
+  /// The host is a bare connection that answers nothing, not even a close.
+  @Test(.dependencies { $0.uuid = .incrementing })
+  func silentHostIsDroppedAfterThirtySecondsAndCanReturn() async throws {
+    // The session itself has the first ID.
+    let (startID, promptID) = (UUID(1).uuidString, UUID(2).uuidString)
+    let clock = TestClock()
+    try await withHosts(clock: clock) { hosts in
+      let (starting, credentials) = try await hosts.launch()
+      let silent = try silentWebSocket(path: "/host", port: hosts.port, token: credentials.token.rawValue)
+      defer { close(silent) }
+      sendMessage(#"{"type":"register","protocolVersion":1,"sessionId":"\#(credentials.sessionID)"}"#, on: silent)
+      sendMessage(#"{"type":"event","seq":1,"commandId":"\#(startID)","event":{"type":"sessionStarted"}}"#, on: silent)
+      let session = try await starting.value
+      var events = try await session.send("hi").makeAsyncIterator()
+      sendMessage(#"{"type":"event","seq":2,"commandId":"\#(promptID)","event":{"type":"textDelta","text":"one "}}"#, on: silent)
+      #expect(try await events.next() == .text("one "))
+
+      await clock.advance(by: .seconds(29))
+      try await hosts.waitForConnections(1)
+      #expect(hosts.log.warnings == [])
+
+      await clock.advance(by: .seconds(1))
+      let closing = try await ContinuousClock().measure { try await hosts.waitForNoConnections() }
+      // A close that waited for an answer would take 3 seconds.
+      #expect(closing < .seconds(2))
+      #expect(hosts.log.warnings.contains { $0.contains("Dropping a silent host's connection") && $0.contains(session.id) })
+
+      let host = TestHost(port: hosts.port, token: credentials.token, lastSeq: 2)
+      try await host.register(sessionID: session.id)
+      #expect(try await host.nextResume() == 2)
+      let (_, command) = try await host.nextPrompt()
+      try await host.send(.textDelta(.init(text: "two")), answering: command)
+      try await host.send(.turnEnd(.init(reason: .completed)), answering: command)
+      #expect(try await events.next() == .text("two"))
+      #expect(try await events.next() == nil)
+    }
+  }
+
+  @Test
+  func connectionThatNeverRegistersIsDropped() async throws {
+    let clock = TestClock()
+    try await withHosts(clock: clock) { hosts in
+      let (session, host) = try await hosts.startSession()
+      host.close()
+      try await hosts.waitForNoConnections()
+      let token = try #require(hosts.token(for: session))
+      let silent = try silentWebSocket(path: "/host", port: hosts.port, token: token.rawValue)
+      defer { close(silent) }
+      try await hosts.waitForConnections(1)
+      // The daemon may start counting just after the first advance.
+      await clock.advance(by: HostConnection.silenceLimit)
+      await clock.advance(by: HostConnection.silenceLimit)
+      try await hosts.waitForNoConnections()
     }
   }
 

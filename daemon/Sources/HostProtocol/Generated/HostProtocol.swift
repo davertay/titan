@@ -19,6 +19,8 @@ public enum DaemonMessage: Codable, Hashable, Sendable {
   case resume(Resume)
   /// Every event up to and including this `seq` is saved, so the host can forget them.
   case acknowledgement(Acknowledgement)
+  /// Shows that the daemon is still there. Sent at a fixed interval, whatever else is sent.
+  case heartbeat
   /// A `type` this version of the schema doesn't know, kept as its original JSON.
   case unknown(JSONValue)
 
@@ -105,6 +107,7 @@ public enum DaemonMessage: Codable, Hashable, Sendable {
     case "command": self = .command(try Command(from: decoder))
     case "resume": self = .resume(try Resume(from: decoder))
     case "acknowledgement": self = .acknowledgement(try Acknowledgement(from: decoder))
+    case "heartbeat": self = .heartbeat
     default: self = .unknown(try JSONValue(from: decoder))
     }
   }
@@ -123,6 +126,9 @@ public enum DaemonMessage: Codable, Hashable, Sendable {
       var container = encoder.container(keyedBy: TagKey.self)
       try container.encode("acknowledgement", forKey: .tag)
       try value.encode(to: encoder)
+    case .heartbeat:
+      var container = encoder.container(keyedBy: TagKey.self)
+      try container.encode("heartbeat", forKey: .tag)
     case .unknown(let value):
       try value.encode(to: encoder)
     }
@@ -137,6 +143,8 @@ public enum HostMessage: Codable, Hashable, Sendable {
   case event(Event)
   /// A programming error in the host, or a state it can't continue from. Allowed at any time after `register`.
   case diagnostic(Diagnostic)
+  /// Shows that the host is still there. Sent at a fixed interval, whatever else is sent.
+  case heartbeat
   /// A `type` this version of the schema doesn't know, kept as its original JSON.
   case unknown(JSONValue)
 
@@ -249,6 +257,7 @@ public enum HostMessage: Codable, Hashable, Sendable {
     case "register": self = .register(try Register(from: decoder))
     case "event": self = .event(try Event(from: decoder))
     case "diagnostic": self = .diagnostic(try Diagnostic(from: decoder))
+    case "heartbeat": self = .heartbeat
     default: self = .unknown(try JSONValue(from: decoder))
     }
   }
@@ -267,6 +276,9 @@ public enum HostMessage: Codable, Hashable, Sendable {
       var container = encoder.container(keyedBy: TagKey.self)
       try container.encode("diagnostic", forKey: .tag)
       try value.encode(to: encoder)
+    case .heartbeat:
+      var container = encoder.container(keyedBy: TagKey.self)
+      try container.encode("heartbeat", forKey: .tag)
     case .unknown(let value):
       try value.encode(to: encoder)
     }

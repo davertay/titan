@@ -8,7 +8,10 @@ import {
   type HostMessageDiagnostic,
 } from "../src/generated/host-protocol.ts";
 
-/** Stands in for the daemon. It talks to the newest connection and records what hosts send, keeping diagnostics apart. */
+/**
+ * Stands in for the daemon. It talks to the newest connection and records what hosts send, keeping
+ * diagnostics and heartbeats apart. It sends heartbeats only when told to.
+ */
 export class StubDaemon {
   /** The path and `Authorization` header of each connection attempt. */
   readonly requests: { path: string; authorization: string | null }[] = [];
@@ -22,6 +25,10 @@ export class StubDaemon {
   /** The code each closed connection ended with. */
   readonly closeCodes: number[] = [];
 
+  /** How many heartbeats hosts have sent. */
+  heartbeatCount = 0;
+
+  #pong = () => {};
   #socket: ServerWebSocket | undefined;
   readonly #received: HostMessage[] = [];
   readonly #diagnostics: HostMessageDiagnostic[] = [];
@@ -47,10 +54,12 @@ export class StubDaemon {
       message: (_, data) => {
         const message = decodeHostMessage(JSON.parse(data.toString()));
         if (message.type === "diagnostic") this.#diagnostics.push(message);
+        else if (message.type === "heartbeat") this.heartbeatCount += 1;
         else this.#received.push(message);
         if (message.type === "register" && this.resumeFrom !== undefined) this.resume(this.resumeFrom);
         this.#wake();
       },
+      pong: () => this.#pong(),
       close: (_, code) => {
         this.closeCodes.push(code);
       },
@@ -95,6 +104,18 @@ export class StubDaemon {
 
   acknowledge(seq: number): void {
     this.sendRaw(JSON.stringify(encodeDaemonMessage({ type: "acknowledgement", seq })));
+  }
+
+  heartbeat(): void {
+    this.sendRaw(JSON.stringify(encodeDaemonMessage({ type: "heartbeat" })));
+  }
+
+  /** Waits until the host has read everything sent so far, and everything it sent before that has arrived. */
+  async ping(): Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.#pong = resolve;
+    this.#connected.ping();
+    await promise;
   }
 
   /** Sends a command and returns every message up to and including its final event. */

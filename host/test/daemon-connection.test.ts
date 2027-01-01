@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { DaemonConnection } from "../src/daemon-connection.ts";
 import { EchoDriver } from "../src/echo-driver.ts";
 import { protocolVersion, unsupportedVersionCloseCode } from "../src/generated/host-protocol.ts";
@@ -130,6 +130,54 @@ test("discards the events the daemon acknowledges, and keeps the rest", async ()
   await daemon.run("c3", { type: "sendPrompt", text: "" });
   expect(session.unacknowledged.map(({ seq }) => seq)).toEqual([3, 4]);
   expect(problems).toEqual([]);
+});
+
+describe("heartbeats", () => {
+  beforeEach(async () => {
+    connection.close();
+    await connection.ended;
+    jest.useFakeTimers();
+    connection = connect();
+    await daemon.next();
+    while (daemon.receivedCount > 0) await daemon.next();
+    await daemon.ping();
+  });
+
+  afterEach(() => void jest.useRealTimers());
+
+  test("keep a connection that carries nothing else, and aren't events", async () => {
+    for (let count = 1; count <= 40; count += 1) {
+      jest.advanceTimersByTime(15_000);
+      daemon.heartbeat();
+      await daemon.ping();
+      expect(daemon.heartbeatCount).toBe(count);
+    }
+
+    await flush();
+    expect(session.unacknowledged.map(({ seq }) => seq)).toEqual([1]);
+    expect(problems).toEqual([]);
+  });
+
+  test("any message from the daemon counts as one", async () => {
+    jest.advanceTimersByTime(29_000);
+    daemon.acknowledge(0);
+    await daemon.ping();
+    jest.advanceTimersByTime(29_000);
+    await flush();
+
+    expect(problems).toEqual([]);
+  });
+
+  test("after 30 seconds of silence, the connection is lost without waiting for a close", async () => {
+    jest.advanceTimersByTime(29_999);
+    await daemon.ping();
+    expect(problems).toEqual([]);
+    jest.advanceTimersByTime(1);
+
+    // Waiting for a close would need the timers to advance again.
+    expect(await connection.ended).toBe("lost");
+    expect(problems).toEqual(["heard nothing from the daemon for 30 seconds"]);
+  });
 });
 
 test("fails instead of sending an event over 64 KB, which would drop every connection", async () => {

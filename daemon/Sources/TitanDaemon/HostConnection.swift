@@ -7,16 +7,42 @@ import NIOWebSocket
 
 /// Carries messages between one host's WebSocket and the session its token belongs to.
 struct HostConnection: Sendable {
+  static let heartbeatInterval = Duration.seconds(15)
+  /// How long a host can go without sending anything, which is two missed heartbeats.
+  static let silenceLimit = heartbeatInterval * 2
+
   let session: HostSession
   let token: HostToken
   let maxMessageSize: Int
   /// Drops the connection if the host doesn't answer a close in time.
   let closeAfterTimeout: @Sendable () -> Void
+  /// Drops the connection at once.
+  let drop: @Sendable () -> Void
 
   func serve(_ inbound: WebSocketInboundStream, _ outbound: WebSocketOutboundWriter) async throws {
     try await withLogger(session.logger) { _ in
+      try await serve(inbound, outbound, clock: session.clock)
+    }
+  }
+
+  private func serve(
+    _ inbound: WebSocketInboundStream,
+    _ outbound: WebSocketOutboundWriter,
+    clock: some Clock<Duration>
+  ) async throws {
+    let silence = SilenceTimer(clock: clock)
+    try await withThrowingTaskGroup { group in
+      defer { group.cancelAll() }
+      group.addTask {
+        try await silence.wait(for: Self.silenceLimit)
+        Logger.current.warning("Dropping a silent host's connection", metadata: ["limit": "\(Self.silenceLimit)"])
+        // A dead host would never answer a close.
+        drop()
+      }
+
       var messages = inbound.messages(maxSize: maxMessageSize).makeAsyncIterator()
       guard let first = try await messages.next() else { return }
+      silence.restart()
 
       let (outgoing, continuation) = AsyncStream<DaemonMessage>.makeStream()
       let connectionID: Int
@@ -29,11 +55,24 @@ struct HostConnection: Sendable {
         return
       }
 
-      await withTaskGroup { group in
-        group.addTask { await send(outgoing, to: outbound) }
-        await receive(&messages, outbound, connectionID: connectionID)
-        group.cancelAll()
-      }
+      let registered = clock.now
+      group.addTask { await send(outgoing, to: outbound) }
+      group.addTask { try await sendHeartbeats(to: continuation, clock: clock, since: registered) }
+      await receive(&messages, outbound, connectionID: connectionID) { silence.restart() }
+    }
+  }
+
+  /// Runs until it is cancelled.
+  private func sendHeartbeats<HeartbeatClock: Clock<Duration>>(
+    to messages: AsyncStream<DaemonMessage>.Continuation,
+    clock: HeartbeatClock,
+    since start: HeartbeatClock.Instant
+  ) async throws {
+    var next = start
+    while true {
+      next = next.advanced(by: Self.heartbeatInterval)
+      try await clock.sleep(until: next, tolerance: nil)
+      messages.yield(.heartbeat)
     }
   }
 
@@ -56,10 +95,12 @@ struct HostConnection: Sendable {
   private func receive(
     _ messages: inout WebSocketInboundMessageStream.AsyncIterator,
     _ outbound: WebSocketOutboundWriter,
-    connectionID: Int
+    connectionID: Int,
+    onMessage: () -> Void
   ) async {
     do {
       while let message = try await messages.next() {
+        onMessage()
         guard await session.isCurrent(connectionID) else { continue }
         guard let message = Self.decode(message) else {
           let reason = "The host sent a malformed message."
@@ -67,10 +108,10 @@ struct HostConnection: Sendable {
           try? await outbound.close(.dataInconsistentWithMessage, reason: reason)
           return await session.end(reason: reason, from: connectionID)
         }
-        if case .diagnostic(let diagnostic) = message {
-          report(diagnostic)
-        } else {
-          await session.receive(message, from: connectionID)
+        switch message {
+        case .heartbeat: break
+        case .diagnostic(let diagnostic): report(diagnostic)
+        case .register, .event, .unknown: await session.receive(message, from: connectionID)
         }
       }
       await session.connectionLost(connectionID, reason: "The host's connection closed.")

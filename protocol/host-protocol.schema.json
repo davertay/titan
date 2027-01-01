@@ -43,6 +43,14 @@
             "seq": { "type": "integer" }
           },
           "required": ["type", "seq"]
+        },
+        {
+          "description": "Shows that the daemon is still there. Sent at a fixed interval, whatever else is sent.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "heartbeat" }
+          },
+          "required": ["type"]
         }
       ]
     },
@@ -81,6 +89,14 @@
             "line": { "type": "integer" }
           },
           "required": ["type", "severity", "message"]
+        },
+        {
+          "description": "Shows that the host is still there. Sent at a fixed interval, whatever else is sent.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "heartbeat" }
+          },
+          "required": ["type"]
         }
       ]
     },

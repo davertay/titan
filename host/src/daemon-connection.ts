@@ -1,5 +1,6 @@
 // Built into Bun, so not in package.json. The global WebSocket has no event giving a refused connection's HTTP status.
 import WebSocket from "ws";
+import { afterAwake } from "./awake-timer.ts";
 import { describeError } from "./describe-error.ts";
 import {
   type DaemonMessage,
@@ -16,6 +17,8 @@ import type { Send, Session } from "./session.ts";
 
 const connectTimeoutMilliseconds = 10_000;
 const closeTimeoutMilliseconds = 1000;
+const heartbeatMilliseconds = 15_000;
+const silenceLimitMilliseconds = 2 * heartbeatMilliseconds;
 
 /** The daemon drops a connection that sends more than this. */
 const maxMessageBytes = 1 << 16;
@@ -44,6 +47,7 @@ export class DaemonConnection {
   readonly #listener: ConnectionListener;
   #registered = false;
   #ending = false;
+  #cancelSilenceLimit = () => {};
 
   constructor(
     { daemon, token }: Pick<LaunchSettings, "daemon" | "token">,
@@ -92,6 +96,7 @@ export class DaemonConnection {
       clearTimeout(timeout);
       this.#send({ type: "register", protocolVersion, sessionId: this.#session.id });
       this.#registered = true;
+      this.#startHeartbeats();
     });
     this.#socket.on("unexpected-response", (_, { statusCode }) => {
       if (statusCode === 401) this.#fail("the daemon refused the token (HTTP status 401)");
@@ -104,8 +109,23 @@ export class DaemonConnection {
     );
   }
 
+  #startHeartbeats(): void {
+    const heartbeat = setInterval(() => this.#send({ type: "heartbeat" }), heartbeatMilliseconds);
+    this.#restartSilenceLimit();
+    void this.ended.then(() => clearInterval(heartbeat));
+  }
+
+  #restartSilenceLimit(): void {
+    this.#cancelSilenceLimit();
+    this.#cancelSilenceLimit = afterAwake(silenceLimitMilliseconds, () => {
+      this.#listener.report(`heard nothing from the daemon for ${silenceLimitMilliseconds / 1000} seconds`);
+      this.#end("lost", { closeCleanly: false });
+    });
+  }
+
   #receive(data: WebSocket.RawData, isBinary: boolean): void {
     if (this.#ending) return;
+    this.#restartSilenceLimit();
     let message: DaemonMessage;
     try {
       message = decode(data, isBinary);
@@ -124,6 +144,8 @@ export class DaemonConnection {
         break;
       case "acknowledgement":
         this.#session.acknowledge(message.seq);
+        break;
+      case "heartbeat":
         break;
       case "unknown":
         this.#listener.report(`ignored a message of unknown type "${typeName(message.raw)}"`);
@@ -149,7 +171,7 @@ export class DaemonConnection {
 
   #fail(problem: string, socketCode?: number): void {
     if (!this.#ending) this.#listener.report(problem);
-    this.#end("failed", socketCode);
+    this.#end("failed", { socketCode });
   }
 
   #lose(problem: string): void {
@@ -157,10 +179,17 @@ export class DaemonConnection {
     this.#end("lost");
   }
 
-  /** Gives an open connection a moment to close cleanly. */
-  #end(outcome: ConnectionOutcome, socketCode = closeCode.goingAway): void {
+  /** Gives an open connection a moment to close cleanly, which a daemon that has gone silent would never do. */
+  #end(
+    outcome: ConnectionOutcome,
+    {
+      socketCode = closeCode.goingAway,
+      closeCleanly = true,
+    }: { socketCode?: number; closeCleanly?: boolean } = {},
+  ): void {
     if (this.#ending) return;
     this.#ending = true;
+    this.#cancelSilenceLimit();
     this.#session.detach(this.#send);
     const finish = () => {
       clearTimeout(timeout);
@@ -168,7 +197,7 @@ export class DaemonConnection {
       this.#socket.terminate();
     };
     const timeout = setTimeout(finish, closeTimeoutMilliseconds);
-    if (this.#socket.readyState !== WebSocket.OPEN) return finish();
+    if (!closeCleanly || this.#socket.readyState !== WebSocket.OPEN) return finish();
     this.#socket.on("close", finish);
     this.#socket.close(socketCode);
   }

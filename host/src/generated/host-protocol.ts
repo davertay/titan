@@ -16,6 +16,7 @@ export type DaemonMessage =
   | DaemonMessageCommand
   | DaemonMessageResume
   | DaemonMessageAcknowledgement
+  | DaemonMessageHeartbeat
   /** A `type` this version of the schema doesn't know, kept as its original JSON. */
   | { type: "unknown"; raw: JSONValue };
 
@@ -40,6 +41,11 @@ export type DaemonMessageAcknowledgement = {
   seq: number;
 };
 
+/** Shows that the daemon is still there. Sent at a fixed interval, whatever else is sent. */
+export type DaemonMessageHeartbeat = {
+  type: "heartbeat";
+};
+
 export function decodeDaemonMessage(json: JSONValue, path = ""): DaemonMessage {
   const object = coding.object(json, path);
   switch (coding.required(object, "type", coding.string, path)) {
@@ -59,6 +65,8 @@ export function decodeDaemonMessage(json: JSONValue, path = ""): DaemonMessage {
         type: "acknowledgement",
         seq: coding.required(object, "seq", coding.integer, path),
       };
+    case "heartbeat":
+      return { type: "heartbeat" };
     default:
       return { type: "unknown", raw: json };
   }
@@ -82,6 +90,8 @@ export function encodeDaemonMessage(value: DaemonMessage): JSONValue {
         type: "acknowledgement",
         seq: value.seq,
       };
+    case "heartbeat":
+      return { type: "heartbeat" };
     case "unknown":
       return value.raw;
   }
@@ -92,6 +102,7 @@ export type HostMessage =
   | HostMessageRegister
   | HostMessageEvent
   | HostMessageDiagnostic
+  | HostMessageHeartbeat
   /** A `type` this version of the schema doesn't know, kept as its original JSON. */
   | { type: "unknown"; raw: JSONValue };
 
@@ -122,6 +133,11 @@ export type HostMessageDiagnostic = {
   line?: number;
 };
 
+/** Shows that the host is still there. Sent at a fixed interval, whatever else is sent. */
+export type HostMessageHeartbeat = {
+  type: "heartbeat";
+};
+
 export function decodeHostMessage(json: JSONValue, path = ""): HostMessage {
   const object = coding.object(json, path);
   switch (coding.required(object, "type", coding.string, path)) {
@@ -146,6 +162,8 @@ export function decodeHostMessage(json: JSONValue, path = ""): HostMessage {
         ...coding.optional(object, "file", coding.string, path),
         ...coding.optional(object, "line", coding.integer, path),
       };
+    case "heartbeat":
+      return { type: "heartbeat" };
     default:
       return { type: "unknown", raw: json };
   }
@@ -174,6 +192,8 @@ export function encodeHostMessage(value: HostMessage): JSONValue {
         ...coding.encodeOptional("file", value.file, (field) => field),
         ...coding.encodeOptional("line", value.line, (field) => field),
       };
+    case "heartbeat":
+      return { type: "heartbeat" };
     case "unknown":
       return value.raw;
   }

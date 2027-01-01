@@ -40,6 +40,7 @@ There is one union per direction, tagged by `type`: `DaemonMessage` (daemon to h
 {"type":"event","seq":3,"commandId":"c2","event":{"type":"turnEnd","reason":"completed"}}
 {"type":"acknowledgement","seq":3}
 {"type":"diagnostic","severity":"error","message":"…","file":"src/session.ts","line":42}
+{"type":"heartbeat"}
 ```
 
 ## Rules
@@ -66,7 +67,17 @@ A session outlives its connections, and a turn carries on while the host is disc
 | Protocol version refused, 4001 | Exits |
 | The daemon sent a malformed message | Closes with 1007 and exits |
 | An event is over the size limit | Exits |
-| Any other close, or it can't connect | Redials |
+| Any other close, missed heartbeats, or it can't connect | Redials |
+
+### Heartbeats
+
+A connection can die without either side being told.
+
+- Each side sends a `heartbeat` every 15 seconds, however much else it sends. The host starts once it has sent `register`, and the daemon once it has accepted it.
+- A side that receives nothing for 30 seconds, which is two missed heartbeats, drops the connection. Any message counts, but a WebSocket ping or pong doesn't.
+- It drops the connection at once, without a closing handshake, because a dead peer never answers one. The host then redials, and the daemon waits for it.
+- A `heartbeat` has no `seq`, and is never saved or acknowledged.
+- Time asleep doesn't count towards the 30 seconds.
 
 ### Commands and events
 

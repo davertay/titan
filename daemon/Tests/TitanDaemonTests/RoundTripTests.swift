@@ -127,6 +127,47 @@ struct RoundTripTests {
   }
 
   @Test
+  func silentConnectionLosesAndRepeatsNothing() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = DatabaseFile(url: folder.appending(path: "daemon.sqlite"))
+    let proxy = try DroppingProxy()
+    let proxyPort = try await proxy.start()
+    let script = try HostScript(#"exec '\#(compiledHost().path)' --daemon ws://127.0.0.1:\#(proxyPort)/host "$3" "$4" "$5" "$6""#)
+    let words = (1...100).map { "word\($0) " }
+    let log = LogRecorder()
+    let clock = TestClock()
+    try await withDependencies {
+      $0.suspendingClock = clock
+    } operation: {
+      try await withDaemon(environment: ["TITAN_HOST_EXECUTABLE": script.url.path], databaseFile: file, logger: log.logger) { port in
+        proxy.forward(to: port)
+        let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+        let sessionID = try await client.startSession()
+        var reply: [String] = []
+        for try await text in await client.sendPrompt(words.joined(), sessionID: sessionID) {
+          reply.append(text)
+          guard reply.count == 10 else { continue }
+          proxy.silenceConnections()
+          // What was already on its way can arrive after an advance, and then the daemon waits for longer.
+          while !log.text.contains("Dropping a silent host's connection") {
+            await clock.advance(by: HostConnection.silenceLimit)
+          }
+        }
+        #expect(reply == words)
+        #expect(proxy.acceptedConnections == 2)
+      }
+    }
+
+    let database = try DaemonDatabase(file: file)
+    defer { try? database.close() }
+    let records = try await database.writer.read { db in try HostEventRecord.order(by: \.seq).fetchAll(db) }
+    #expect(records.map(\.seq) == Array(1...words.count + 2))
+    let events = try records.map { try JSONDecoder().decode(HostEvent.self, from: Data($0.content.utf8)) }
+    #expect(events == [.sessionStarted] + words.map { .textDelta(.init(text: $0)) } + [.turnEnd(.init(reason: .completed))])
+  }
+
+  @Test
   func promptsAroundDropsRunExactlyOnce() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

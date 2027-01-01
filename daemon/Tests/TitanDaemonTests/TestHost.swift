@@ -1,3 +1,4 @@
+import Dependencies
 import Foundation
 import HostProtocol
 import Synchronization
@@ -63,6 +64,8 @@ final class TestHost: Sendable {
   private let task: URLSessionWebSocketTask
   private let lastSeq: Mutex<Int>
   private let receivedCommandIDs: Mutex<Set<String>>
+  /// A receive that began during a ping. The next call to `receive` takes its message.
+  private let pendingReceive = Mutex(Task<DaemonMessage, any Error>?.none)
 
   /// - Parameters:
   ///   - previous: The host's earlier connection, whose commands it ignores if they are repeated.
@@ -97,11 +100,11 @@ final class TestHost: Sendable {
     return resume.seq
   }
 
-  /// Skips repeated commands, `resume`, and acknowledgements, which can arrive at any time.
+  /// Skips repeated commands, `resume`, and acknowledgements and heartbeats, which can arrive at any time.
   private func nextMessage() async throws -> DaemonMessage {
     while true {
       switch try await receive() {
-      case .resume, .acknowledgement: continue
+      case .resume, .acknowledgement, .heartbeat: continue
       case .command(let command) where !receivedCommandIDs.withLock({ $0.insert(command.id).inserted }): continue
       case let message: return message
       }
@@ -109,8 +112,30 @@ final class TestHost: Sendable {
   }
 
   private func receive() async throws -> DaemonMessage {
+    if let pending = pendingReceive.withLock({ $0.take() }) { return try await pending.value }
+    return try await Self.receive(from: task)
+  }
+
+  private static func receive(from task: URLSessionWebSocketTask) async throws -> DaemonMessage {
     guard case .string(let text) = try await task.receive() else { throw UnexpectedMessage() }
     return try JSONDecoder().decode(DaemonMessage.self, from: Data(text.utf8))
+  }
+
+  /// Advances the clock by this many heartbeats, and answers each one. Skips anything else that arrives.
+  func exchangeHeartbeats(_ count: Int, on clock: TestClock<Duration>) async throws {
+    for _ in 1...count {
+      await clock.advance(by: HostConnection.heartbeatInterval)
+      while try await receive() != .heartbeat {}
+      try await send(.heartbeat)
+      try await waitUntilRead()
+    }
+  }
+
+  /// Waits until the daemon has read everything sent so far, because only then does it answer a ping. URLSession handles the
+  /// answer only while something is receiving.
+  private func waitUntilRead() async throws {
+    pendingReceive.withLock { [task] in $0 = $0 ?? Task { try await Self.receive(from: task) } }
+    try await task.sendPing()
   }
 
   /// Waits for a prompt and returns its text with the command to answer.

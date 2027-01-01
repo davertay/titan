@@ -1,12 +1,39 @@
 import Network
 import Synchronization
 
-/// Passes TCP connections on to the daemon until the test drops them, which loses whatever is on its way.
+/// Passes TCP connections on to the daemon until the test drops or silences them, which loses whatever is on its way.
 final class DroppingProxy: Sendable {
   private struct State {
     var daemon: NWEndpoint.Port?
-    var connections: [NWConnection] = []
+    var links: [Link] = []
     var accepted = 0
+  }
+
+  /// A host's connection and the one to the daemon that it is passed on to.
+  private final class Link: Sendable {
+    let host: NWConnection
+    let daemon: NWConnection
+    private let silenced = Mutex(false)
+
+    init(host: NWConnection, daemon: NWConnection) {
+      self.host = host
+      self.daemon = daemon
+    }
+
+    func silence() {
+      silenced.withLock { $0 = true }
+    }
+
+    func pass(from source: NWConnection, to destination: NWConnection) {
+      source.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { data, _, isComplete, error in
+        if let data, !self.silenced.withLock({ $0 }) { destination.send(content: data, completion: .idempotent) }
+        if isComplete || error != nil {
+          destination.cancel()
+        } else {
+          self.pass(from: source, to: destination)
+        }
+      }
+    }
   }
 
   private let listener: NWListener
@@ -48,33 +75,31 @@ final class DroppingProxy: Sendable {
   }
 
   func dropConnections() {
-    let connections = state.withLock { state in
-      defer { state.connections = [] }
-      return state.connections
+    let links = state.withLock { state in
+      defer { state.links = [] }
+      return state.links
     }
-    connections.forEach { $0.forceCancel() }
+    for link in links {
+      link.host.forceCancel()
+      link.daemon.forceCancel()
+    }
+  }
+
+  /// Keeps the current connections open, but passes nothing more on until one side closes its own.
+  func silenceConnections() {
+    state.withLock { $0.links }.forEach { $0.silence() }
   }
 
   private func accept(_ host: NWConnection) {
     guard let port = state.withLock({ $0.daemon }) else { return host.forceCancel() }
     let daemon = NWConnection(host: "127.0.0.1", port: port, using: .tcp)
+    let link = Link(host: host, daemon: daemon)
     state.withLock {
       $0.accepted += 1
-      $0.connections += [host, daemon]
+      $0.links.append(link)
     }
     for connection in [host, daemon] { connection.start(queue: queue) }
-    Self.pass(from: host, to: daemon)
-    Self.pass(from: daemon, to: host)
-  }
-
-  private static func pass(from source: NWConnection, to destination: NWConnection) {
-    source.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { data, _, isComplete, error in
-      if let data { destination.send(content: data, completion: .idempotent) }
-      if isComplete || error != nil {
-        destination.cancel()
-      } else {
-        pass(from: source, to: destination)
-      }
-    }
+    link.pass(from: host, to: daemon)
+    link.pass(from: daemon, to: host)
   }
 }
