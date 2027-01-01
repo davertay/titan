@@ -81,6 +81,40 @@ final class DaemonDatabaseTests {
   }
 
   @Test
+  func logIDSurvivesReopeningButNotRecreating() throws {
+    func logIDs() throws -> [String] {
+      let database = try DaemonDatabase(file: file)
+      defer { try? database.close() }
+      return try database.writer.read { try LogIdentity.select(\.id).fetchAll($0) }
+    }
+    let original = try logIDs()
+    #expect(original.count == 1)
+    #expect(original.first?.isEmpty == false)
+    #expect(try logIDs() == original)
+    try FileManager.default.removeItem(at: file.url.deletingLastPathComponent())
+    let recreated = try logIDs()
+    #expect(recreated.count == 1)
+    #expect(recreated != original)
+  }
+
+  @Test
+  func databaseFromBeforeLogIDsGainsOneAndKeepsEvents() throws {
+    let event = EventRecord(sequence: 1, name: "note.added", payload: "{}", createdAt: now)
+    try file.createIfMissing()
+    let old = try DatabasePool(path: file.path)
+    try DatabaseMigrator.daemon.migrate(old, upTo: "Add 'lastEvent' to 'commandResults'")
+    var shared = DatabaseMigrator()
+    shared.registerSharedMigrations()
+    try shared.migrate(old)
+    try old.write { try EventRecord.insert { event }.execute($0) }
+    try old.close()
+
+    let database = try DaemonDatabase(file: file)
+    #expect(try database.writer.read { try LogIdentity.fetchCount($0) } == 1)
+    expectNoDifference(try database.writer.read { try EventRecord.fetchAll($0) }, [event])
+  }
+
+  @Test
   func refusesFileInUseUntilClosed() throws {
     let first = try DaemonDatabase(file: file)
     let link = DatabaseFile(url: folder.appending(path: "link.sqlite"))

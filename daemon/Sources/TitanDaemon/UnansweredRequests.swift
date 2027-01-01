@@ -1,7 +1,7 @@
 import Dependencies
 import ServiceLifecycle
 
-/// Holds up shutdown until clients have the final messages of their requests.
+/// Holds up shutdown until clients have the final messages of their requests. Subscriptions have none, so they don't count.
 /// It waits only for a limited time, because a client that stopped reading never gets them.
 actor UnansweredRequests: Service {
   static let waitLimit = Duration.seconds(3)

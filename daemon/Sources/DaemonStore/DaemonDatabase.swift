@@ -4,6 +4,7 @@ import SQLiteData
 /// The daemon's open database. No other daemon can open the same file until this one is closed or its process ends.
 public final class DaemonDatabase: Sendable {
   let writer: any DatabaseWriter
+  let logGrowth = LogGrowth()
   private let lock: FileLock
 
   /// Opens and migrates the database, and creates it if needed. Never deletes or replaces a file that it can't use.

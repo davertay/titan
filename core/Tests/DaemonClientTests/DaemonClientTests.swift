@@ -214,6 +214,81 @@ struct DaemonClientTests {
   }
 
   @Test
+  func subscriptionReportsStartThenStreamsEventsBesideOtherRequests() async throws {
+    let client = try await makeClient()
+    let subscription = try await subscribe(client, from: position)
+    #expect(subscription.start == position)
+    #expect(try socket.sentRequests() == [.subscribe(.init(id: firstID, position: position))])
+
+    var events = subscription.makeAsyncIterator()
+    try socket.deliver(.event(.init(id: firstID, event: event(8))))
+    #expect(try await events.next() == event(8))
+    async let status = client.status()
+    try await socket.waitForSentCount(2)
+    try socket.deliver(.reply(.init(id: secondID, result: .status(self.status(uptime: 1)))))
+    #expect(try await status.uptime == 1)
+    try socket.deliver(.event(.init(id: firstID, event: event(9))))
+    #expect(try await events.next() == event(9))
+  }
+
+  @Test
+  func droppingSubscriptionUnsubscribes() async throws {
+    let client = try await makeClient()
+    var subscription: EventSubscription? = try await subscribe(client)
+    #expect(subscription?.start == position)
+    subscription = nil
+    try await socket.waitForSentCount(2)
+    #expect(try socket.sentRequests() == [.subscribe(.init(id: firstID, position: nil)), .unsubscribe(.init(id: firstID))])
+  }
+
+  @Test
+  func cancellingReaderOfEventsUnsubscribes() async throws {
+    let client = try await makeClient()
+    let subscription = try await subscribe(client)
+    let reading = Task { for try await _ in subscription {} }
+    reading.cancel()
+    try await reading.value
+    try await socket.waitForSentCount(2)
+    #expect(try socket.sentRequests().last == .unsubscribe(.init(id: firstID)))
+  }
+
+  @Test
+  func cancellingUnansweredSubscriptionUnsubscribes() async throws {
+    let client = try await makeClient()
+    let subscribing = Task { try await client.subscribe() }
+    try await socket.waitForSentCount(1)
+    subscribing.cancel()
+    await #expect(throws: CancellationError.self) { try await subscribing.value }
+    try await socket.waitForSentCount(2)
+    #expect(try socket.sentRequests().last == .unsubscribe(.init(id: firstID)))
+  }
+
+  @Test
+  func droppedConnectionEndsSubscriptionWithErrorAfterItsEvents() async throws {
+    let client = try await makeClient()
+    var events = try await subscribe(client).makeAsyncIterator()
+    try socket.deliver(.event(.init(id: firstID, event: event(8))))
+    socket.close()
+    #expect(try await events.next() == event(8))
+    await #expect(throws: DaemonClientError.disconnected) { try await events.next() }
+    await #expect(throws: DaemonClientError.disconnected) { try await client.subscribe() }
+  }
+
+  @Test
+  func failedSubscriptionThrowsWithoutUnsubscribing() async throws {
+    let client = try await makeClient()
+    var events = try await subscribe(client).makeAsyncIterator()
+    try socket.deliver(.error(.init(id: firstID, code: .subscriptionFailed, message: "No")))
+    await #expect(throws: DaemonClientError.refused(code: .subscriptionFailed, message: "No")) { try await events.next() }
+
+    async let status = client.status()
+    try await socket.waitForSentCount(2)
+    try socket.deliver(.reply(.init(id: secondID, result: .status(self.status(uptime: 1)))))
+    #expect(try await status.uptime == 1)
+    #expect(try socket.sentRequests().last == .query(.init(id: secondID, query: .status)))
+  }
+
+  @Test
   func unreachableDaemon() async throws {
     // Port 1 is reserved, so nothing listens on it.
     let settings = ConnectionSettings(port: 1, token: ClientToken(rawValue: "secret")!)
@@ -222,6 +297,20 @@ struct DaemonClientTests {
 
   private func makeClient() async throws -> DaemonClient {
     try await DaemonClient(settings: ConnectionSettings(token: ClientToken(rawValue: "secret")!)) { _ in socket }
+  }
+
+  private let position = LogPosition(logID: "log", sequence: 7)
+
+  private func event(_ sequence: Int) -> LoggedEvent {
+    LoggedEvent(sequence: sequence, name: "note.added", payload: "{}")
+  }
+
+  /// Opens the first subscription, and answers it with `position`.
+  private func subscribe(_ client: DaemonClient, from sent: LogPosition? = nil) async throws -> EventSubscription {
+    async let subscription = client.subscribe(from: sent)
+    try await socket.waitForSentCount(1)
+    try socket.deliver(.subscribed(.init(id: firstID, start: position)))
+    return try await subscription
   }
 
   private func addNoteRequest(id: String) -> ClientRequest {

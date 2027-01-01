@@ -82,6 +82,7 @@ public struct Daemon: Service {
           logger: logger
         ),
         requests: requests,
+        eventLog: eventLog,
         logger: logger,
         onRunning: onRunning
       ),

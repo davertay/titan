@@ -66,7 +66,7 @@ public actor DaemonClient {
         switch response {
         case .update(let text): text
         case .result(.turnCompleted): nil
-        case .result: throw DaemonClientError.unexpectedReply
+        case .result, .subscribed, .event: throw DaemonClientError.unexpectedReply
         }
       }
   }
@@ -85,6 +85,19 @@ public actor DaemonClient {
     return CommandAccepted(result: result, lastEvent: accepted.lastEvent)
   }
 
+  /// Follows the daemon's event log from a position, or from its beginning. Returns once the daemon says where it starts.
+  ///
+  /// - Parameter position: Where the caller's copy of the log ends. `nil` if it has none.
+  public func subscribe(from position: LogPosition? = nil) async throws -> EventSubscription {
+    let responses = send { .subscribe(.init(id: $0, position: position)) }
+    for try await response in responses {
+      guard case .subscribed(let start) = response else { throw DaemonClientError.unexpectedReply }
+      return EventSubscription(start: start, responses: responses)
+    }
+    // Only cancellation ends the stream without a response or an error.
+    throw CancellationError()
+  }
+
   public func close() {
     end(with: .disconnected)
   }
@@ -93,10 +106,13 @@ public actor DaemonClient {
     try await Self.result(of: send { .query(.init(id: $0, query: query)) })
   }
 
-  private enum Response {
+  enum Response: Sendable {
     case update(String)
     /// Always the last response.
     case result(RequestResult)
+    /// Always the first response to a subscription, followed only by events.
+    case subscribed(LogPosition)
+    case event(LoggedEvent)
   }
 
   private static func result(of responses: AsyncThrowingStream<Response, any Error>) async throws -> RequestResult {
@@ -118,18 +134,26 @@ public actor DaemonClient {
     attempts += 1
     let attempt = attempts
     waiting[id, default: [:]][attempt] = continuation
-    // Capturing self keeps the connection open for as long as someone is waiting.
-    continuation.onTermination = { _ in
-      Task { await self.stopWaiting(for: id, attempt: attempt) }
-    }
-    Task {
+    let sending = Task {
       do {
-        try await socket.send(String(decoding: JSONEncoder().encode(request), as: UTF8.self))
+        try await write(request)
       } catch {
         finish(id, throwing: DaemonClientError.disconnected)
       }
     }
+    // Capturing self keeps the connection open for as long as someone is waiting.
+    continuation.onTermination = { _ in
+      Task {
+        guard await self.stopWaiting(for: id, attempt: attempt), case .subscribe = request else { return }
+        await sending.value
+        try? await self.write(.unsubscribe(.init(id: id)))
+      }
+    }
     return responses
+  }
+
+  private func write(_ request: ClientRequest) async throws {
+    try await socket.send(String(decoding: JSONEncoder().encode(request), as: UTF8.self))
   }
 
   private func received(_ text: String) {
@@ -143,6 +167,10 @@ public actor DaemonClient {
     case .reply(let reply):
       waiting[reply.id]?.values.forEach { $0.yield(.result(reply.result)) }
       finish(reply.id)
+    case .subscribed(let subscribed):
+      waiting[subscribed.id]?.values.forEach { $0.yield(.subscribed(subscribed.start)) }
+    case .event(let event):
+      waiting[event.id]?.values.forEach { $0.yield(.event(event.event)) }
     case .error(let failure):
       let error = DaemonClientError.refused(code: failure.code, message: failure.message)
       if let id = failure.id {
@@ -159,9 +187,11 @@ public actor DaemonClient {
     waiting.removeValue(forKey: id)?.values.forEach { $0.finish(throwing: error) }
   }
 
-  private func stopWaiting(for id: String, attempt: Int) {
-    waiting[id]?[attempt] = nil
+  /// Returns `false` if the responses had already ended.
+  private func stopWaiting(for id: String, attempt: Int) -> Bool {
+    let wasWaiting = waiting[id]?.removeValue(forKey: attempt) != nil
     if waiting[id]?.isEmpty == true { waiting[id] = nil }
+    return wasWaiting
   }
 
   private func end(with error: DaemonClientError) {

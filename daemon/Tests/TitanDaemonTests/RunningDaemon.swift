@@ -33,8 +33,28 @@ func withDaemon<Result: Sendable>(
       logger: logger,
       onRunning: onRunning
     )
-  } body: { port in
+  } body: { port, _ in
     try await body(port)
+  }
+}
+
+/// Like `withDaemon`, for tests that append events themselves.
+func withDaemonAndDatabase<Result: Sendable>(
+  file: DatabaseFile,
+  logger: Logger = noOpLogger,
+  _ body: (Int, DaemonDatabase) async throws -> Result
+) async throws -> Result {
+  try await withRunningDaemon(databaseFile: file, logger: logger) { settings, database, onRunning in
+    try Daemon(
+      settings: settings,
+      database: database,
+      hostTokens: InMemoryHostTokenStore(),
+      launcher: FakeSessionLauncher(),
+      logger: logger,
+      onRunning: onRunning
+    )
+  } body: { port, database in
+    try await body(port, database)
   }
 }
 
@@ -46,7 +66,7 @@ func withDaemon<Result: Sendable>(
 ) async throws -> Result {
   try await withRunningDaemon(logger: logger) { settings, database, onRunning in
     try Daemon(settings: settings, database: database, environment: environment, logger: logger, onRunning: onRunning)
-  } body: { port in
+  } body: { port, _ in
     try await body(port)
   }
 }
@@ -56,7 +76,7 @@ private func withRunningDaemon<Result: Sendable>(
   databaseFile: DatabaseFile? = nil,
   logger: Logger,
   makeDaemon: (ConnectionSettings, DaemonDatabase, @escaping @Sendable (Int) async -> Void) throws -> Daemon,
-  body: (Int) async throws -> Result
+  body: (Int, DaemonDatabase) async throws -> Result
 ) async throws -> Result {
   let (ports, continuation) = AsyncStream<Int>.makeStream()
   let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -74,7 +94,7 @@ private func withRunningDaemon<Result: Sendable>(
   }
 
   do {
-    let result = try await body(port)
+    let result = try await body(port, database)
     await group.triggerGracefulShutdown()
     try await running.value
     return result

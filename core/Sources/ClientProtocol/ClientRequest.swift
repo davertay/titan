@@ -1,10 +1,16 @@
 import JSONCoding
 
-/// Every request gets exactly one final message: a `reply` or an `error`.
+/// Every query and command gets exactly one final message: a `reply` or an `error`.
+///
+/// A subscription gets one `subscribed`, then an `event` for each event, and never a `reply`. It stays open until the client
+/// unsubscribes or the connection ends. An `error` means that it couldn't start or carry on, and is its final message.
+/// Unsubscribing gets no answer.
 public enum ClientRequest: Codable, Hashable, Sendable {
   /// Queries only read, and are never saved.
   case query(Query)
   case command(Command)
+  case subscribe(Subscribe)
+  case unsubscribe(Unsubscribe)
   /// A `type` this version doesn't know.
   case unknown(type: String, id: String?)
 
@@ -31,6 +37,28 @@ public enum ClientRequest: Codable, Hashable, Sendable {
     }
   }
 
+  /// Asks for every event after a position, including those that are still to come.
+  public struct Subscribe: Codable, Hashable, Sendable {
+    /// Created by the client, and used for only one subscription on a connection. Every message back carries the same id.
+    public var id: String
+    /// Where the client's copy of the log ends. `nil` if it has none.
+    public var position: LogPosition?
+
+    public init(id: String, position: LogPosition?) {
+      self.id = id
+      self.position = position
+    }
+  }
+
+  public struct Unsubscribe: Codable, Hashable, Sendable {
+    /// The subscription's id. Events that the daemon has already sent can still arrive.
+    public var id: String
+
+    public init(id: String) {
+      self.id = id
+    }
+  }
+
   private enum CodingKeys: String, CodingKey {
     case type
     case id
@@ -41,6 +69,8 @@ public enum ClientRequest: Codable, Hashable, Sendable {
     switch try container.decode(String.self, forKey: .type) {
     case "query": self = .query(try Query(from: decoder))
     case "command": self = .command(try Command(from: decoder))
+    case "subscribe": self = .subscribe(try Subscribe(from: decoder))
+    case "unsubscribe": self = .unsubscribe(try Unsubscribe(from: decoder))
     case let type: self = .unknown(type: type, id: try container.decodeIfPresent(String.self, forKey: .id))
     }
   }
@@ -54,6 +84,12 @@ public enum ClientRequest: Codable, Hashable, Sendable {
     case .command(let command):
       try container.encode("command", forKey: .type)
       try command.encode(to: encoder)
+    case .subscribe(let subscribe):
+      try container.encode("subscribe", forKey: .type)
+      try subscribe.encode(to: encoder)
+    case .unsubscribe(let unsubscribe):
+      try container.encode("unsubscribe", forKey: .type)
+      try unsubscribe.encode(to: encoder)
     case .unknown(let type, let id):
       try container.encode(type, forKey: .type)
       try container.encodeIfPresent(id, forKey: .id)
