@@ -83,6 +83,7 @@ let package = Package(
         "DaemonClient",
         "DaemonEvents",
         "WorkflowDatabase",
+        .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),
@@ -90,10 +91,12 @@ let package = Package(
       name: "DaemonSyncTests",
       dependencies: [
         "ClientProtocol",
+        "DaemonClient",
         "DaemonEvents",
         "DaemonSync",
         "WorkflowDatabase",
         .product(name: "CustomDump", package: "swift-custom-dump"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),

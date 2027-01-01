@@ -166,6 +166,75 @@ final class SyncedCopyTests {
     expectNoDifference(try entries(in: copy.database), expectedEntries(upTo: 3))
   }
 
+  @Test
+  func clientStartsBeforeDaemonAndReconnectsAfterRestart() async throws {
+    let port = try LockIsolated(freePort())
+    let clock = TestClock()
+    let copy = try openCopy()
+    let client = makeClient(copy, clock: clock) { ConnectionSettings(port: port.value, token: testToken) }
+    try await waitForState(of: client) { $0.reason == .connection(.unreachable(port: port.value)) }
+
+    try await withJournalDaemon { daemonPort, database in
+      try await append(1...3, to: database)
+      port.setValue(daemonPort)
+      try await waitUntilConnected(client, advancing: clock)
+      try await append(4...60, to: database)
+      try await waitForEvent(60, in: copy)
+      try expectSameTables(copy, database)
+    }
+    try await waitForState(of: client) { $0 != .connected }
+    try await withJournalDaemon { daemonPort, database in
+      try await append(61...70, to: database)
+      port.setValue(daemonPort)
+      try await waitUntilConnected(client, advancing: clock)
+      try await waitForEvent(70, in: copy)
+      try expectSameTables(copy, database)
+
+      #expect(database.logGrowth.listenerCount == 1)
+      await client.stop()
+      while database.logGrowth.listenerCount > 0 { try await Task.sleep(for: .milliseconds(1)) }
+    }
+  }
+
+  @Test
+  func clientPicksUpCorrectedTokenAfterRefusal() async throws {
+    try await withJournalDaemon { port, _ in
+      let token = LockIsolated(ClientToken(rawValue: "wrong-token")!)
+      let clock = TestClock()
+      let client = try makeClient(openCopy(), clock: clock) { ConnectionSettings(port: port, token: token.value) }
+      try await waitForState(of: client) { $0.reason == .connection(.tokenRefused) }
+      token.setValue(testToken)
+      try await waitUntilConnected(client, advancing: clock)
+      await client.stop()
+    }
+  }
+
+  private func makeClient(
+    _ copy: SyncedCopy,
+    clock: TestClock<Duration>,
+    settings: @escaping @Sendable () -> ConnectionSettings
+  ) -> SyncClient {
+    withDependencies {
+      $0.continuousClock = clock
+    } operation: {
+      SyncClient(copy: copy) { try await DaemonClient(settings: settings()) }
+    }
+  }
+
+  /// Runs until the suite's time limit if no state matches.
+  private func waitForState(of client: SyncClient, where matches: (ConnectionState) -> Bool) async throws {
+    for await state in client.states where matches(state) { return }
+    Issue.record("The client stopped as \(client.state)")
+  }
+
+  /// Advances the clock until then, because a wait may start after any one advance.
+  private func waitUntilConnected(_ client: SyncClient, advancing clock: TestClock<Duration>) async throws {
+    while client.state != .connected {
+      await clock.advance(by: .seconds(5))
+      try await Task.sleep(for: .milliseconds(1))
+    }
+  }
+
   private func withJournalDaemon<Result: Sendable>(_ body: (Int, DaemonDatabase) async throws -> Result) async throws -> Result {
     var migrator = DatabaseMigrator.daemon
     migrator.registerJournal()
@@ -221,6 +290,12 @@ final class SyncedCopyTests {
         let numbers = (1...last).filter { $0 % JournalExtended.entryCount == id }
         return numbers.isEmpty ? nil : JournalEntry(id: id, text: numbers.map { "\($0)," }.joined())
       }
+  }
+}
+
+extension ConnectionState {
+  fileprivate var reason: DisconnectionReason? {
+    if case .disconnected(_, let reason) = self { reason } else { nil }
   }
 }
 

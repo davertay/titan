@@ -8,19 +8,16 @@ import WorkflowDatabase
 /// A client's own copy of the daemon's tables, in a file that follows one daemon's log.
 ///
 /// The file holds nothing else, because the copy is disposable: the daemon has the real data.
-public final class SyncedCopy: Sendable {
+final class SyncedCopy: Sendable {
   private let writer: any DatabaseWriter
   private let eventTypes: [String: any DaemonEvent.Type]
   private let onRebuild: @Sendable (RebuildReason) -> Void
 
-  /// For querying and observing the copy. Only `sync(with:)` changes it.
-  public var database: any DatabaseReader { writer }
+  /// For querying and observing the copy. Only syncing changes it.
+  var database: any DatabaseReader { writer }
 
-  /// Opens the copy, and creates it if there is no file. The folder must exist.
-  ///
   /// Wipes the copy if its tables aren't the ones this version uses, because replaying the log is the only way to fill them.
-  /// Throws `SyncedCopyError.notACopy`, and leaves the file's tables as they are, if it is some other database.
-  public convenience init(file: URL) throws {
+  convenience init(file: URL) throws {
     try self.init(file: file, eventTypes: SharedEvents.types) { $0.registerSharedMigrations() }
   }
 
@@ -59,18 +56,13 @@ public final class SyncedCopy: Sendable {
     }
   }
 
-  /// Applies the events that the copy has missed, then each new one as it arrives. Runs until it is cancelled or throws.
+  /// Follows the daemon's log until it is cancelled or throws, which leaves the copy at the last event applied.
   ///
-  /// Each event is saved in one transaction with the position it moves the copy to, so the copy stays at the last event applied
-  /// however this ends. Calling it again carries on from there.
-  ///
-  /// If the daemon's log isn't the one the copy follows, or ends before the copy does, wipes the copy and replays the log.
-  ///
-  /// Throws a `DaemonClientError` if the connection ends, or a `SyncedCopyError` if the copy can't follow the daemon's log.
-  public func sync(with client: DaemonClient) async throws {
+  /// - Parameter onFollowing: Called once the daemon has accepted the subscription and the copy is ready for its events.
+  func sync(with client: DaemonClient, onFollowing: () -> Void = {}) async throws {
     let position = try await position
     let subscription = try await client.subscribe(from: position)
-    try await apply(subscription, startingAt: subscription.start, to: position)
+    try await apply(subscription, startingAt: subscription.start, to: position, onFollowing: onFollowing)
   }
 
   /// Where the copy ends, or `nil` if it has no events yet.
@@ -82,12 +74,14 @@ public final class SyncedCopy: Sendable {
   func apply(
     _ events: some AsyncSequence<LoggedEvent, any Error>,
     startingAt start: LogPosition,
-    to position: LogPosition?
+    to position: LogPosition?,
+    onFollowing: () -> Void = {}
   ) async throws {
     if start != position {
       guard start.sequence == 0 else { throw SyncedCopyError.missingEvents(after: 0, before: start.sequence + 1) }
       if let position { try await rebuild(from: position, startingAt: start) }
     }
+    onFollowing()
     for try await event in events {
       try await apply(event, logID: start.logID)
     }
