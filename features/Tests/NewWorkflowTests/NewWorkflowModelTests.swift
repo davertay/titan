@@ -1,6 +1,7 @@
 import CustomDump
 import Dependencies
 import DependenciesTestSupport
+import Design
 import Foundation
 import SQLiteData
 import Testing
@@ -106,6 +107,35 @@ struct NewWorkflowModelTests {
     #expect(model.windowSubtitle == "Share a note")
     _ = start(model)
     #expect(!model.shouldConfirmClose)
+  }
+
+  @Test
+  func draftsAvoidTheEmojiOfUnfinishedWorkflows() throws {
+    for emoji in EmojiSet.all where emoji != "🦊" {
+      let model = makeModel()
+      model.draft.emoji = emoji
+      _ = start(model)
+    }
+    #expect(makeModel().draft.emoji == "🦊")
+
+    try database.write { db in
+      try Workflow.where { $0.emoji.eq("🐙") }.update { $0.status = .done }.execute(db)
+    }
+    let model = makeModel()
+    model.draft.emoji = "🦊"
+    model.shuffleEmojiTapped()
+    #expect(model.draft.emoji == "🐙")
+  }
+
+  @Test
+  func pickingAnEmojiClosesThePicker() {
+    let model = makeModel()
+    model.emojiTapped()
+    model.shuffleEmojiTapped()
+    #expect(model.isShowingEmojis)
+    model.emojiPicked("🦖")
+    #expect(model.draft.emoji == "🦖")
+    #expect(!model.isShowingEmojis)
   }
 
   @Test

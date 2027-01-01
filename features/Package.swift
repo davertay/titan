@@ -69,6 +69,7 @@ let package = Package(
     .testTarget(
       name: "NewWorkflowTests",
       dependencies: [
+        "Design",
         "NewWorkflow",
         "WindowData",
         .product(name: "WorkflowDatabase", package: "core"),

@@ -74,9 +74,17 @@ struct NewWorkflowView: View {
           }
       }
       .buttonStyle(.plain)
-      .help("Pick another emoji")
-      .accessibilityLabel("Pick another emoji")
+      .help("Choose an emoji")
+      .accessibilityLabel("Choose an emoji")
+      .accessibilityValue(model.draft.emoji)
       .onHover { isIconHovered = $0 }
+      .popover(isPresented: $model.isShowingEmojis, arrowEdge: .bottom) {
+        EmojiPickerView(selection: model.draft.emoji) {
+          model.emojiPicked($0)
+        } onShuffleTapped: {
+          model.shuffleEmojiTapped()
+        }
+      }
       Text("New Workflow")
         .font(.system(size: 18, weight: .bold))
       Spacer()

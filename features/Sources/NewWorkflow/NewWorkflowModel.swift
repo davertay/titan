@@ -1,4 +1,5 @@
 import Dependencies
+import Design
 import Foundation
 import Observation
 import SQLiteData
@@ -8,9 +9,8 @@ import WorkflowDatabase
 @MainActor
 @Observable
 final class NewWorkflowModel {
-  nonisolated static let emojis = ["🪁", "🎲", "🧩", "🪴", "🔭", "🧭", "⛵", "🍋"]
-
   var draft: WorkflowDraft
+  var isShowingEmojis = false
   var labelSearch = ""
   var isShowingLabels = false
   var isChoosingAttachments = false
@@ -26,6 +26,9 @@ final class NewWorkflowModel {
   @ObservationIgnored
   @FetchOne(Workflow.order { $0.number.desc() }.limit(1))
   private var newestWorkflow: Workflow?
+  @ObservationIgnored
+  @FetchAll(Workflow.where { $0.status.neq(Workflow.Status.done) }.select(\.emoji))
+  private var unfinishedEmojis: [String]
 
   @ObservationIgnored
   @Dependency(\.defaultDatabase)
@@ -36,12 +39,13 @@ final class NewWorkflowModel {
   @ObservationIgnored
   @Dependency(\.uuid)
   private var uuid
+  @ObservationIgnored
+  @Dependency(\.withRandomNumberGenerator)
+  private var withRandomNumberGenerator
 
   init(data: NewWorkflowWindowData) {
-    @Dependency(\.withRandomNumberGenerator)
-    var withRandomNumberGenerator
-    let emoji = withRandomNumberGenerator { Self.emojis.randomElement(using: &$0)! }
-    draft = WorkflowDraft(emoji: emoji, kind: data.kind)
+    draft = WorkflowDraft(emoji: "", kind: data.kind)
+    draft.emoji = unusedEmoji()
     draft.repoID = newestWorkflow?.repoID ?? repos.first?.id
   }
 
@@ -73,8 +77,16 @@ final class NewWorkflowModel {
   private var trimmedLabelSearch: String { labelSearch.trimmingCharacters(in: .whitespaces) }
 
   func emojiTapped() {
-    let index = Self.emojis.firstIndex(of: draft.emoji) ?? 0
-    draft.emoji = Self.emojis[(index + 1) % Self.emojis.count]
+    isShowingEmojis = true
+  }
+
+  func emojiPicked(_ emoji: String) {
+    draft.emoji = emoji
+    isShowingEmojis = false
+  }
+
+  func shuffleEmojiTapped() {
+    draft.emoji = unusedEmoji()
   }
 
   func labelsButtonTapped() {
@@ -123,6 +135,11 @@ final class NewWorkflowModel {
     } catch {
       errorMessage = error.localizedDescription
     }
+  }
+
+  private func unusedEmoji() -> String {
+    let used = Set(unfinishedEmojis + [draft.emoji])
+    return withRandomNumberGenerator { EmojiSet.random(avoiding: used, using: &$0) }
   }
 
   private func createWorkflow(repoID: Repo.ID) throws -> Workflow.ID {
