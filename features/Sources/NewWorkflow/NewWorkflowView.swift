@@ -74,9 +74,13 @@ struct NewWorkflowView: View {
           }
       }
       .buttonStyle(.plain)
-      .help("Choose an emoji")
-      .accessibilityLabel("Choose an emoji")
+      .simultaneousGesture(
+        LongPressGesture().onEnded { _ in model.emojiLongPressed() }
+      )
+      .help("Pick another emoji. Press and hold to choose one.")
+      .accessibilityLabel("Pick another emoji")
       .accessibilityValue(model.draft.emoji)
+      .accessibilityAction(named: "Choose an emoji") { model.emojiLongPressed() }
       .onHover { isIconHovered = $0 }
       .popover(isPresented: $model.isShowingEmojis, arrowEdge: .bottom) {
         EmojiPickerView(selection: model.draft.emoji) {

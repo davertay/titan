@@ -123,14 +123,25 @@ struct NewWorkflowModelTests {
     }
     let model = makeModel()
     model.draft.emoji = "🦊"
-    model.shuffleEmojiTapped()
+    model.emojiTapped()
     #expect(model.draft.emoji == "🐙")
+    #expect(!model.isShowingEmojis)
+  }
+
+  @Test
+  func longPressOpensThePickerWithoutChangingTheEmoji() {
+    let model = makeModel()
+    model.draft.emoji = "🦊"
+    model.emojiLongPressed()
+    model.emojiTapped()
+    #expect(model.draft.emoji == "🦊")
+    #expect(model.isShowingEmojis)
   }
 
   @Test
   func pickingAnEmojiClosesThePicker() {
     let model = makeModel()
-    model.emojiTapped()
+    model.emojiLongPressed()
     model.shuffleEmojiTapped()
     #expect(model.isShowingEmojis)
     model.emojiPicked("🦖")

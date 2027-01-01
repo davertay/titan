@@ -77,6 +77,12 @@ final class NewWorkflowModel {
   private var trimmedLabelSearch: String { labelSearch.trimmingCharacters(in: .whitespaces) }
 
   func emojiTapped() {
+    // Releasing a long press also counts as a tap.
+    guard !isShowingEmojis else { return }
+    draft.emoji = unusedEmoji()
+  }
+
+  func emojiLongPressed() {
     isShowingEmojis = true
   }
 
