@@ -90,7 +90,7 @@ final class SyncedCopyTests {
     let copy = try open()
     try await expectEnd(of: copy) { try await $0.receive([added(1), added(2), added(3)]) }
     try await expectEnd(of: copy) {
-      try await $0.apply(stream([added(1, note: 7), added(2, note: 8)]), startingAt: start, to: position(3))
+      try await $0.follow(stream([added(1, note: 7), added(2, note: 8)]), startingAt: start, copyEndingAt: position(3))
     }
     try await expectContents(of: copy, notes: [7, 8], position: LogPosition(logID: start.logID, sequence: 2))
     expectNoDifference(rebuilds.value, [reason])
@@ -100,9 +100,9 @@ final class SyncedCopyTests {
   func rebuildStoppedBeforeFirstEventCarriesOn() async throws {
     let start = LogPosition(logID: "other", sequence: 0)
     try await expectEnd { try await $0.receive([added(1), added(2)]) }
-    try await expectEnd { try await $0.apply(stream([]), startingAt: start, to: position(2)) }
+    try await expectEnd { try await $0.follow(stream([]), startingAt: start, copyEndingAt: position(2)) }
     try await expectContents(of: open(), notes: [], position: start)
-    try await expectEnd { try await $0.apply(stream([added(1)]), startingAt: start, to: start) }
+    try await expectEnd { try await $0.follow(stream([added(1)]), startingAt: start, copyEndingAt: start) }
     try await expectContents(of: open(), notes: [1], position: LogPosition(logID: "other", sequence: 1))
     #expect(rebuilds.value.count == 1)
   }
@@ -123,7 +123,7 @@ final class SyncedCopyTests {
     }
     try await expectEnd(of: copy) { try await $0.receive([added(1)]) }
     await #expect(throws: DatabaseError.self) {
-      try await copy.apply(stream([added(1)]), startingAt: LogPosition(logID: "other", sequence: 0), to: position(1))
+      try await copy.follow(stream([added(1)]), startingAt: LogPosition(logID: "other", sequence: 0), copyEndingAt: position(1))
     }
     try await expectContents(of: copy, notes: [1], position: position(1))
     #expect(rebuilds.value.isEmpty)
@@ -136,9 +136,9 @@ final class SyncedCopyTests {
     try await expectEnd(of: copy) { try await $0.receive([event]) }
     #expect(try await sharedRowCounts(in: copy) == [1, 1, 1])
     let start = LogPosition(logID: "other", sequence: 0)
-    try await expectEnd(of: copy) { try await $0.apply(stream([]), startingAt: start, to: position(1)) }
+    try await expectEnd(of: copy) { try await $0.follow(stream([]), startingAt: start, copyEndingAt: position(1)) }
     #expect(try await sharedRowCounts(in: copy) == [0, 0, 0])
-    try await expectEnd(of: copy) { try await $0.apply(stream([event]), startingAt: start, to: start) }
+    try await expectEnd(of: copy) { try await $0.follow(stream([event]), startingAt: start, copyEndingAt: start) }
     #expect(try await sharedRowCounts(in: copy) == [1, 1, 1])
   }
 
@@ -152,7 +152,7 @@ final class SyncedCopyTests {
     let events = (1...2).map { LoggedEvent(sequence: $0, name: LineAdded.name, payload: "{}") }
     try await expectEnd(of: copy) { try await $0.receive(events) }
     try await expectEnd(of: copy) {
-      try await $0.apply(stream(events), startingAt: LogPosition(logID: "other", sequence: 0), to: position(2))
+      try await $0.follow(stream(events), startingAt: LogPosition(logID: "other", sequence: 0), copyEndingAt: position(2))
     }
     #expect(try await copy.database.read { try Int.fetchAll($0, sql: "SELECT id FROM lines ORDER BY id") } == [1, 2])
   }
@@ -169,9 +169,9 @@ final class SyncedCopyTests {
     }
     try await waitForNotes([1, 2])
     let start = LogPosition(logID: "other", sequence: 0)
-    try await expectEnd(of: copy) { try await $0.apply(stream([]), startingAt: start, to: position(2)) }
+    try await expectEnd(of: copy) { try await $0.follow(stream([]), startingAt: start, copyEndingAt: position(2)) }
     try await waitForNotes([])
-    try await expectEnd(of: copy) { try await $0.apply(stream([added(1, note: 7)]), startingAt: start, to: start) }
+    try await expectEnd(of: copy) { try await $0.follow(stream([added(1, note: 7)]), startingAt: start, copyEndingAt: start) }
     try await waitForNotes([7])
   }
 
@@ -188,7 +188,7 @@ final class SyncedCopyTests {
     let copy = try open()
     try await expectEnd(of: copy) { try await $0.receive([added(1), added(2)]) }
     await #expect(throws: SyncedCopyError.changedByAnotherSync) {
-      try await copy.apply(stream([]), startingAt: LogPosition(logID: "other", sequence: 0), to: position(1))
+      try await copy.follow(stream([]), startingAt: LogPosition(logID: "other", sequence: 0), copyEndingAt: position(1))
     }
     try await expectContents(of: copy, notes: [1, 2], position: position(2))
     #expect(rebuilds.value.isEmpty)
@@ -199,7 +199,7 @@ final class SyncedCopyTests {
     let copy = try open()
     if last != nil { try await expectEnd(of: copy) { try await $0.receive([added(1)]) } }
     await #expect(throws: SyncedCopyError.missingEvents(after: 0, before: 6)) {
-      try await copy.apply(stream([]), startingAt: LogPosition(logID: "other", sequence: 5), to: last)
+      try await copy.follow(stream([]), startingAt: LogPosition(logID: "other", sequence: 5), copyEndingAt: last)
     }
     try await expectContents(of: copy, notes: last == nil ? [] : [1], position: last)
   }
@@ -297,10 +297,10 @@ private func stream(_ events: [LoggedEvent]) -> AsyncThrowingStream<LoggedEvent,
 
 extension SyncedCopy {
   fileprivate func receive(_ events: [LoggedEvent], after sequence: Int? = nil) async throws {
-    try await apply(
+    try await follow(
       stream(events),
       startingAt: LogPosition(logID: "log", sequence: sequence ?? 0),
-      to: sequence.map { LogPosition(logID: "log", sequence: $0) }
+      copyEndingAt: sequence.map { LogPosition(logID: "log", sequence: $0) }
     )
   }
 }

@@ -62,7 +62,7 @@ final class SyncedCopy: Sendable {
   func sync(with client: DaemonClient, onFollowing: (Int) -> Void = { _ in }, onCopied: (Int) -> Void = { _ in }) async throws {
     let position = try await position
     let subscription = try await client.subscribe(from: position)
-    try await apply(subscription, startingAt: subscription.start, to: position, onFollowing: onFollowing, onCopied: onCopied)
+    try await follow(subscription, startingAt: subscription.start, copyEndingAt: position, onFollowing: onFollowing, onCopied: onCopied)
   }
 
   /// Where the copy ends, or `nil` if it has no events yet.
@@ -70,17 +70,16 @@ final class SyncedCopy: Sendable {
     get async throws { try await writer.read { try SavedPosition.fetchOne($0)?.position } }
   }
 
-  /// - Parameter position: Where the copy ended when the daemon was asked for the events.
-  func apply(
+  func follow(
     _ events: some AsyncSequence<LoggedEvent, any Error>,
     startingAt start: LogPosition,
-    to position: LogPosition?,
+    copyEndingAt position: LogPosition?,
     onFollowing: (Int) -> Void = { _ in },
     onCopied: (Int) -> Void = { _ in }
   ) async throws {
     if start != position {
       guard start.sequence == 0 else { throw SyncedCopyError.missingEvents(after: 0, before: start.sequence + 1) }
-      if let position { try await rebuild(from: position, startingAt: start) }
+      if let position { try await rebuild(copyEndingAt: position, startingAt: start) }
     }
     onFollowing(start.sequence)
     for try await event in events {
@@ -91,7 +90,7 @@ final class SyncedCopy: Sendable {
   }
 
   /// Empties the tables instead of recreating them, so that database observers keep working.
-  private func rebuild(from position: LogPosition, startingAt start: LogPosition) async throws {
+  private func rebuild(copyEndingAt position: LogPosition, startingAt start: LogPosition) async throws {
     try await writer.write { db in
       guard try SavedPosition.fetchOne(db)?.position == position else { throw SyncedCopyError.changedByAnotherSync }
       try CopyContents.deleteRows(in: db)
