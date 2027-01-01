@@ -22,6 +22,10 @@ public final class DaemonDatabase: Sendable {
       self.lock = lock
       // SQLiteData's `defaultDatabase(path:)` ignores the path in tests.
       writer = try DatabasePool(path: path)
+      // GRDB's default can lose the last commits in a power cut, and their sequence numbers would then be given to other events.
+      try writer.writeWithoutTransaction { db in
+        try db.execute(sql: "PRAGMA synchronous = FULL; PRAGMA fullfsync = ON")
+      }
       isNewer = try writer.read(migrator.hasBeenSuperseded)
     } catch let error as DaemonDatabaseError {
       throw error
