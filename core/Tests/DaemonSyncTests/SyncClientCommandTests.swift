@@ -10,17 +10,13 @@ import Testing
 @testable import DaemonSync
 
 @Suite(.timeLimit(.minutes(1)))
-final class SyncClientCommandTests {
-  private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+struct SyncClientCommandTests {
+  private let folder: TemporaryFolder
   private let daemon = FakeDaemon()
   private let clock = TestClock()
 
   init() throws {
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-  }
-
-  deinit {
-    try? FileManager.default.removeItem(at: folder)
+    folder = try TemporaryFolder()
   }
 
   @Test
@@ -166,7 +162,7 @@ final class SyncClientCommandTests {
     daemon.setLog([unknownEvent])
     daemon.answerCommands(accept(lastEvent: 1))
     let client = try await makeConnectedClient()
-    for await state in client.states where state.unappliedEvent != nil { break }
+    try await waitForUnappliedEvent(in: client)
     #expect(try await client.send(AddNote(text: "hi")).result == "done")
     try await reconnect(client)
     #expect(try await client.send(AddNote(text: "hi")).result == "done")
@@ -185,7 +181,7 @@ final class SyncClientCommandTests {
     try await daemon.waitForCommands(1)
     try await waitUntilEarlierAnswersArrive(at: client)
     try daemon.append(added(1))
-    while try await notes(in: client) != [1] { try await Task.sleep(for: .milliseconds(1)) }
+    try await poll { try await notes(in: client) == [1] }
     #expect(!isFinished.value)
     try daemon.append(added(2))
     let (accepted, notes) = try await sending.value
@@ -198,7 +194,7 @@ final class SyncClientCommandTests {
     daemon.setLog([added(1), added(2)])
     daemon.answerCommands(accept(lastEvent: 2))
     let client = try await makeConnectedClient()
-    while try await notes(in: client) != [1, 2] { try await Task.sleep(for: .milliseconds(1)) }
+    try await poll { try await notes(in: client) == [1, 2] }
     #expect(try await client.send(AddNote(text: "hi")).lastEvent == 2)
     await client.stop()
 
@@ -341,27 +337,21 @@ final class SyncClientCommandTests {
   }
 
   private func makeClient(connect: SyncClient.Connect? = nil) throws -> SyncClient {
-    let copy = try SyncedCopy(file: folder.appending(path: "copy.sqlite"), eventTypes: [NoteAdded.self]) { $0.registerNotes() }
-    return withDependencies {
-      $0.continuousClock = clock
-      $0.date.now = Date(timeIntervalSince1970: 0)
-      $0.uuid = .incrementing
-    } operation: {
-      SyncClient(copy: copy, connect: connect ?? { [daemon] in try await daemon.makeConnection() })
-    }
+    try makeSyncClient(in: folder, clock: clock, connect: connect ?? { [daemon] in try await daemon.makeConnection() })
   }
 
   private func makeConnectedClient() async throws -> SyncClient {
     let client = try makeClient()
-    for await state in client.states where state.connection == .connected { break }
+    try await wait(for: .connected, in: client)
     return client
   }
 
   /// Advances the clock only as far as it takes.
   private func waitUntilConnected(_ client: SyncClient) async throws {
-    while daemon.openConnections == 0 || client.state.connection != .connected {
+    try await poll {
+      if daemon.openConnections > 0, client.state.connection == .connected { return true }
       await clock.advance(by: .milliseconds(50))
-      try await Task.sleep(for: .milliseconds(1))
+      return false
     }
   }
 
@@ -372,7 +362,7 @@ final class SyncClientCommandTests {
 
   /// Returns once something is waiting on the clock.
   private func waitForSleep() async throws {
-    while (try? await clock.checkSuspension()) != nil { try await Task.sleep(for: .milliseconds(1)) }
+    try await poll { (try? await clock.checkSuspension()) == nil }
   }
 
   /// Every command that the daemon has been sent. Sends one more first, which would arrive after any retry, and leaves it out.

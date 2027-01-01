@@ -8,16 +8,12 @@ import Testing
 @testable import DaemonSync
 
 @Suite(.timeLimit(.minutes(1)))
-final class SyncedCopyTests {
-  private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+struct SyncedCopyTests {
+  private let folder: TemporaryFolder
   private let rebuilds = LockIsolated<[RebuildReason]>([])
 
   init() throws {
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-  }
-
-  deinit {
-    try? FileManager.default.removeItem(at: folder)
+    folder = try TemporaryFolder()
   }
 
   @Test
@@ -163,9 +159,8 @@ final class SyncedCopyTests {
     try await expectEnd(of: copy) { try await $0.receive([added(1), added(2)]) }
     @FetchAll(Note.order(by: \.id), database: copy.database)
     var notes
-    /// Runs until the suite's time limit if the observer never sees them.
     func waitForNotes(_ ids: [Int]) async throws {
-      while notes.map(\.id) != ids { try await Task.sleep(for: .milliseconds(1)) }
+      try await poll { notes.map(\.id) == ids }
     }
     try await waitForNotes([1, 2])
     let start = LogPosition(logID: "other", sequence: 0)
@@ -254,7 +249,7 @@ final class SyncedCopyTests {
     }
   }
 
-  private var file: URL { folder.appending(path: "copy.sqlite") }
+  private var file: URL { folder.file("copy.sqlite") }
 
   private func open() throws -> SyncedCopy {
     try SyncedCopy(file: file, eventTypes: [NoteAdded.self], onRebuild: record) { $0.registerNotes() }

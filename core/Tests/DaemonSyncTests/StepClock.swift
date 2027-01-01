@@ -21,12 +21,12 @@ final class StepClock: Clock {
       waits.started.append(wait)
       return waits.started.count
     }
-    while waits.withLock({ $0.ended < count }) { try await Task.sleep(for: .milliseconds(1)) }
+    try await poll { waits.withLock { $0.ended >= count } }
   }
 
-  /// Returns once something is waiting. Runs until the suite's time limit if nothing ever does.
+  /// Returns once something is waiting.
   func waitForSleep() async throws {
-    while waits.withLock({ $0.started.count == $0.ended }) { try await Task.sleep(for: .milliseconds(1)) }
+    try await poll { waits.withLock { $0.started.count > $0.ended } }
   }
 
   /// Ends the next wait once it has started, and returns its length.

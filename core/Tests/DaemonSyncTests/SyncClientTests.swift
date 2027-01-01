@@ -10,18 +10,14 @@ import Testing
 @testable import DaemonSync
 
 @Suite(.timeLimit(.minutes(1)))
-final class SyncClientTests {
-  private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+struct SyncClientTests {
+  private let folder: TemporaryFolder
   private let daemon = FakeDaemon()
   private let clock = StepClock()
   private let now = LockIsolated(Date(timeIntervalSince1970: 0))
 
   init() throws {
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-  }
-
-  deinit {
-    try? FileManager.default.removeItem(at: folder)
+    folder = try TemporaryFolder()
   }
 
   @Test
@@ -77,7 +73,7 @@ final class SyncClientTests {
     #expect(daemon.openConnections == 0)
     daemon.setLog([added(1), added(2), added(3)])
     try await clock.endWait()
-    while try await notes(in: client) != [1, 2, 3] { try await Task.sleep(for: .milliseconds(1)) }
+    try await poll { try await notes(in: client) == [1, 2, 3] }
     expectNoDifference(daemon.subscriptions, [nil, LogPosition(logID: "log", sequence: 1)])
     #expect(client.state == SyncState(connection: .connected))
   }
@@ -141,7 +137,7 @@ final class SyncClientTests {
       expectNoDifference(client.state, SyncState(connection: .connected, unappliedEvent: unapplied))
       daemon.dropConnections()
       try await clock.endWait()
-      while daemon.attempts < 2 { try await Task.sleep(for: .milliseconds(1)) }
+      try await poll { daemon.attempts >= 2 }
       try await wait(for: .connected, in: client)
       #expect(daemon.subscriptions == [nil])
       #expect(try await notes(in: client) == [1])
@@ -153,7 +149,7 @@ final class SyncClientTests {
 
   @Test
   func picksUpCorrectedToken() async throws {
-    let tokenFile = ClientTokenFile(url: folder.appending(path: "client-token"))
+    let tokenFile = ClientTokenFile(url: folder.file("client-token"))
     let client = try makeClient(tokenFile: tokenFile)
     try await wait(for: disconnected(since: 0, .connection(.missingToken(path: tokenFile.path))), in: client)
     try Data().write(to: tokenFile.url)
@@ -202,7 +198,7 @@ final class SyncClientTests {
       try await Task.sleep(for: .seconds(3600))
       throw DaemonClientError.disconnected
     }
-    while !connecting.value { try await Task.sleep(for: .milliseconds(1)) }
+    try await poll { connecting.value }
     await client.stop()
     #expect(client.state.connection == disconnected(since: 0, .stopped))
   }
@@ -222,14 +218,7 @@ final class SyncClientTests {
   }
 
   private func makeClient(connect: @escaping SyncClient.Connect) throws -> SyncClient {
-    let copy = try SyncedCopy(file: folder.appending(path: "copy.sqlite"), eventTypes: [NoteAdded.self]) { $0.registerNotes() }
-    return withDependencies {
-      $0.continuousClock = clock
-      $0.date = DateGenerator { [now] in now.value }
-      $0.uuid = .incrementing
-    } operation: {
-      SyncClient(copy: copy, connect: connect)
-    }
+    try makeSyncClient(in: folder, clock: clock, date: DateGenerator { [now] in now.value }, connect: connect)
   }
 
   private func setTime(_ seconds: TimeInterval) {
@@ -238,17 +227,5 @@ final class SyncClientTests {
 
   private func disconnected(since seconds: TimeInterval, _ reason: DisconnectionReason) -> ConnectionState {
     .disconnected(since: Date(timeIntervalSince1970: seconds), reason: reason)
-  }
-
-  /// Runs until the suite's time limit if the client never has the state.
-  private func wait(for state: ConnectionState, in client: SyncClient) async throws {
-    for await current in client.states where current.connection == state { return }
-    Issue.record("The client stopped as \(client.state)")
-  }
-
-  /// Runs until the suite's time limit if the client never stops syncing.
-  private func waitForUnappliedEvent(in client: SyncClient) async throws {
-    for await state in client.states where state.unappliedEvent != nil { return }
-    Issue.record("The client stopped as \(client.state)")
   }
 }

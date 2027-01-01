@@ -50,9 +50,9 @@ final class FakeDaemon: Sendable {
     storage.withLock { $0.commandAnswer = answer }
   }
 
-  /// Returns once that many commands have arrived. Runs until the suite's time limit if they never do.
+  /// Returns once that many commands have arrived.
   func waitForCommands(_ count: Int) async throws {
-    while commands.count < count { try await Task.sleep(for: .milliseconds(1)) }
+    try await poll { commands.count >= count }
   }
 
   func send(_ reply: ClientReply) throws {
