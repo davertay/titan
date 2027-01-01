@@ -40,7 +40,7 @@ final class CommandRetryTests {
     try await withSayingDaemon {
       let client = try makeClient()
       let sending = Task { try await client.send(Say(text: "hi")) }
-      try await waitForDroppedReply()
+      try await waitForDroppedReply(to: client)
       #expect(handler.runs.count == 1)
       try await expectFirstResult(of: sending, from: client)
       await client.stop()
@@ -53,7 +53,7 @@ final class CommandRetryTests {
     let sending = try await withSayingDaemon {
       try await waitUntilConnected(client, advancing: clock)
       let sending = Task { try await client.send(Say(text: "hi")) }
-      try await waitForDroppedReply()
+      try await waitForDroppedReply(to: client)
       return sending
     }
     #expect(handler.runs.count == 1)
@@ -95,8 +95,9 @@ final class CommandRetryTests {
     }
   }
 
-  private func waitForDroppedReply() async throws {
-    try await poll { replies.hasDropped }
+  /// Returns once the client has noticed too, so that waiting for a connection doesn't end with the lost one.
+  private func waitForDroppedReply(to client: SyncClient) async throws {
+    try await poll { replies.hasDropped && client.state.connection != .connected }
   }
 }
 
