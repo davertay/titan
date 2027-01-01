@@ -13,6 +13,12 @@ swift run titanctl prompt "hi"     # Add --session <id> to continue a session
 
 `TITAN_HOST_EXECUTABLE` is the path of the compiled host. Without it, `titand` looks for `harness-host` next to its own binary. If there is no usable host, it logs a warning and refuses to start sessions, but still runs.
 
+`TITAN_DATABASE` is the path of the SQLite database, default `~/Library/Application Support/Titan/daemon.sqlite`. Only one daemon can use a file at a time, so to run a development daemon beside the real one, set both `TITAN_DATABASE` and `TITAN_PORT`.
+
+Tests must never open the real database: pass a `DaemonDatabase` in a temporary folder, or set `TITAN_DATABASE` or `CFFIXED_USER_HOME` for a child process.
+
+`DaemonStore` must not import Hummingbird.
+
 Hosts get the daemon's environment without any `TITAN_` variable, plus their own `TITAN_HOST_TOKEN`.
 
 ## Log

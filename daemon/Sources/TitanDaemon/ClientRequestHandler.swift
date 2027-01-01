@@ -1,11 +1,16 @@
 import ClientProtocol
+import DaemonEvents
+import DaemonStore
 import Foundation
+import Logging
 
 struct ClientRequestHandler: Sendable {
   typealias Send = @Sendable (ClientReply) async throws -> Void
 
   let status: any StatusReporting
   let sessions: RunningSessions
+  let commands: CommandRunner
+  let logger: Logger
 
   /// Sends any updates, then exactly one final message. Throws if sending fails or the task is cancelled.
   func handle(_ text: String, send: Send) async throws {
@@ -48,9 +53,34 @@ struct ClientRequestHandler: Sendable {
       await startSession(id: command.id)
     case .sendPrompt(let prompt):
       try await runTurn(prompt, id: command.id, send: send)
-    case .unknown(let type):
-      .error(.init(id: command.id, code: .unsupported, message: "This daemon doesn't know the command \"\(type)\"."))
+    case .featureCommand(let featureCommand):
+      await run(featureCommand, id: command.id)
     }
+  }
+
+  private func run(_ command: ClientCommand.FeatureCommand, id: String) async -> ClientReply {
+    do {
+      return .reply(.init(id: id, result: .commandAccepted(try await commands.run(command, id: id))))
+    } catch let refusal as CommandRefusal {
+      return .error(.init(id: id, code: refusal.code, message: refusal.message))
+    } catch let error as CommandRunnerError {
+      switch error {
+      case .unknownCommand: return .error(.init(id: id, code: .unsupported, message: error.localizedDescription))
+      case .reusedID: return .error(.init(id: id, code: .reusedID, message: error.localizedDescription))
+      case .unreadableCommand: return .error(.init(id: id, code: .invalid, message: error.localizedDescription))
+      case .unreadableResult:
+        logger.error("Can't read a command's saved result", metadata: ["command": "\(command.name)", "commandID": "\(id)"])
+        return .error(.init(id: id, code: .unreadableResult, message: error.localizedDescription))
+      case .unlistedType: return failure(of: command, id: id, error: error)
+      }
+    } catch {
+      return failure(of: command, id: id, error: error)
+    }
+  }
+
+  private func failure(of command: ClientCommand.FeatureCommand, id: String, error: any Error) -> ClientReply {
+    logger.error("A command failed", metadata: ["command": "\(command.name)", "commandID": "\(id)", "reason": "\(error)"])
+    return .error(.init(id: id, code: .commandFailed, message: "The command failed and changed nothing. The daemon's log has the reason."))
   }
 
   private func startSession(id: String) async -> ClientReply {

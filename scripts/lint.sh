@@ -7,7 +7,7 @@ SWIFT_FORMAT_CFG=".swift-format"
 # Directory names pruned wherever they appear in the tree. `swift format` has no
 # exclude flag, and its --recursive descends into everything under a directory,
 # so the exclusions have to be applied while enumerating the files instead.
-EXCLUDE_DIRS=(.build build .git .swiftpm DerivedData .derivedData Generated)
+EXCLUDE_DIRS=(.build build .git .swiftpm DerivedData .derivedData Generated archive)
 
 if [ "${1:-}" = "lint" ] || [ "${1:-}" = "format" ]; then
   COMMAND="$1"

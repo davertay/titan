@@ -1,6 +1,8 @@
 import Foundation
 
-/// Any JSON value, kept structurally so parts of a message the schema doesn't know survive decoding.
+/// Any JSON value, for the parts of a message whose type isn't known when it is decoded.
+///
+/// Numbers are an `Int` or a `Double`, so larger integers and longer decimals lose precision. Send those as strings.
 public enum JSONValue: Hashable, Sendable {
   case null
   case bool(Bool)
@@ -70,14 +72,9 @@ extension JSONValue {
   public init(encoding value: some Encodable) throws {
     self = try JSONValue(parsing: JSONEncoder().encode(value))
   }
-}
 
-/// A coding key for an arbitrary object member name.
-/// Generated structs with no fields use it, even if the current schema has none.
-struct DynamicCodingKey: CodingKey {
-  var stringValue: String
-  var intValue: Int? { nil }
-
-  init?(stringValue: String) { self.stringValue = stringValue }
-  init?(intValue: Int) { nil }
+  /// Converts the JSON structure into a `Decodable` value.
+  public func decoded<Value: Decodable>(as type: Value.Type = Value.self) throws -> Value {
+    try JSONDecoder().decode(type, from: JSONEncoder().encode(self))
+  }
 }

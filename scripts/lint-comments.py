@@ -12,7 +12,7 @@ from pathlib import Path
 MAX_LINES = 3
 MAX_PUBLIC_DOC_LINES = 10
 
-EXCLUDED_DIRS = {".build", "build", ".swiftpm", "DerivedData", ".derivedData", "Generated"}
+EXCLUDED_DIRS = {".build", "build", ".swiftpm", "DerivedData", ".derivedData", "Generated", "archive"}
 ALLOW_MARKER = "lint:allow-long-comment"
 ALLOW = re.compile(rf"^///?\s*{ALLOW_MARKER}\s+\S")
 DIRECTIVE = re.compile(r"^//\s*(MARK:|swift-tools-version|swift-format-ignore)")

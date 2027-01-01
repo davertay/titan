@@ -15,26 +15,59 @@ let package = Package(
     .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.1"),
     .package(url: "https://github.com/hummingbird-project/hummingbird.git", exact: "2.30.0"),
     .package(url: "https://github.com/hummingbird-project/hummingbird-websocket.git", exact: "2.8.2"),
+    .package(url: "https://github.com/pointfreeco/sqlite-data.git", exact: "1.13.0"),
     .package(url: "https://github.com/pointfreeco/swift-custom-dump.git", exact: "1.5.0"),
     .package(url: "https://github.com/pointfreeco/swift-dependencies.git", exact: "1.12.0"),
     .package(url: "https://github.com/pointfreeco/xctest-dynamic-overlay", exact: "1.13.1"),
     .package(url: "https://github.com/swift-server/swift-service-lifecycle.git", exact: "2.13.0"),
   ],
   targets: [
-    .target(name: "HostProtocol"),
+    .target(
+      name: "HostProtocol",
+      dependencies: [
+        .product(name: "JSONCoding", package: "core")
+      ]
+    ),
     .testTarget(
       name: "HostProtocolTests",
       dependencies: [
         "HostProtocol",
         .product(name: "CustomDump", package: "swift-custom-dump"),
+        .product(name: "JSONCoding", package: "core"),
+      ]
+    ),
+
+    .target(
+      name: "DaemonStore",
+      dependencies: [
+        .product(name: "ClientProtocol", package: "core"),
+        .product(name: "DaemonEvents", package: "core"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "IssueReporting", package: "xctest-dynamic-overlay"),
+        .product(name: "JSONCoding", package: "core"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
+      ]
+    ),
+    .testTarget(
+      name: "DaemonStoreTests",
+      dependencies: [
+        "DaemonStore",
+        .product(name: "ClientProtocol", package: "core"),
+        .product(name: "CustomDump", package: "swift-custom-dump"),
+        .product(name: "DaemonEvents", package: "core"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "JSONCoding", package: "core"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),
 
     .target(
       name: "TitanDaemon",
       dependencies: [
+        "DaemonStore",
         "HostProtocol",
         .product(name: "ClientProtocol", package: "core"),
+        .product(name: "DaemonEvents", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Hummingbird", package: "hummingbird"),
         .product(name: "HummingbirdCore", package: "hummingbird"),
@@ -50,6 +83,7 @@ let package = Package(
     .executableTarget(
       name: "titand",
       dependencies: [
+        "DaemonStore",
         "TitanDaemon",
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
         .product(name: "ClientProtocol", package: "core"),
@@ -68,12 +102,17 @@ let package = Package(
     .testTarget(
       name: "TitanDaemonTests",
       dependencies: [
+        "DaemonStore",
         "HostProtocol",
         "TitanDaemon",
         "titanctl",
         "titand",
+        .product(name: "ClientProtocol", package: "core"),
         .product(name: "CustomDump", package: "swift-custom-dump"),
+        .product(name: "DaemonEvents", package: "core"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "JSONCoding", package: "core"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),
   ],

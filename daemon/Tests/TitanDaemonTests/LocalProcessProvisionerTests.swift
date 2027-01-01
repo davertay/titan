@@ -21,7 +21,8 @@ struct LocalProcessProvisionerTests {
   @Test
   func replacesTitanVariablesWithHostToken() async throws {
     let environment = [
-      "TITAN_CLIENT_TOKEN": testToken.rawValue, "TITAN_PORT": "4321", "TITAN_HOST_TOKEN": "stale", "TITAN_LATER": "x", "KEPT": "yes",
+      "TITAN_CLIENT_TOKEN": testToken.rawValue, "TITAN_PORT": "4321", "TITAN_DATABASE": "/daemon.sqlite", "TITAN_HOST_TOKEN": "stale",
+      "TITAN_LATER": "x", "KEPT": "yes",
     ]
     try await launch(
       """

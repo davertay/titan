@@ -1,5 +1,6 @@
 import ArgumentParser
 import ClientProtocol
+import DaemonStore
 import Foundation
 import Logging
 import ServiceLifecycle
@@ -15,6 +16,7 @@ struct Titand: AsyncParsableCommand {
         \(ConnectionSettings.tokenVariable)     The token clients must present. Required without --generate-token.
         \(ConnectionSettings.portVariable)             The port to listen on. Default: \(ConnectionSettings.defaultPort).
         \(Daemon.hostExecutableVariable)  The compiled Harness Host. Default: harness-host next to titand.
+        \(DatabaseFile.variable)         The database file. Default: \(DatabaseFile.standard.path).
       """,
     version: Daemon.version
   )
@@ -26,9 +28,10 @@ struct Titand: AsyncParsableCommand {
     DaemonLog.bootstrap()
     let environment = ProcessInfo.processInfo.environment
     let settings = try ConnectionSettings.forDaemon(environment: environment, generateToken: generateToken)
+    let database = try DaemonDatabase(file: DatabaseFile(environment: environment))
     let logger = Logger(label: "titand")
     let group = ServiceGroup(
-      services: [Daemon(settings: settings, environment: environment, logger: logger)],
+      services: [try Daemon(settings: settings, database: database, environment: environment, logger: logger)],
       gracefulShutdownSignals: [.sigint, .sigterm],
       logger: logger
     )

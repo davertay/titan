@@ -1,5 +1,6 @@
 import Foundation
 import HostProtocol
+import JSONCoding
 import Testing
 
 struct Example: CustomTestStringConvertible {

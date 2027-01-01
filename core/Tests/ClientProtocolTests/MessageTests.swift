@@ -1,6 +1,7 @@
 import ClientProtocol
 import CustomDump
 import Foundation
+import JSONCoding
 import Testing
 
 @Suite
@@ -13,7 +14,11 @@ struct MessageTests {
       #"{"command":{"sessionId":"s1","text":"hi","type":"sendPrompt"},"id":"c1","type":"command"}"#,
       .command(.init(id: "c1", command: .sendPrompt(.init(sessionID: "s1", text: "hi"))))
     ),
-    (#"{"command":{"type":"later"},"id":"c1","type":"command"}"#, .command(.init(id: "c1", command: .unknown(type: "later")))),
+    (
+      #"{"command":{"content":{"list":[1,null],"type":"x"},"type":"note.add"},"id":"c1","type":"command"}"#,
+      .command(.init(id: "c1", command: .featureCommand(.init(name: "note.add", content: ["type": "x", "list": [1, nil]]))))
+    ),
+    (#"{"command":{"type":"later"},"id":"c1","type":"command"}"#, .command(.init(id: "c1", command: .featureCommand(.init(name: "later", content: nil))))),
     (#"{"id":"c1","type":"later"}"#, .unknown(type: "later", id: "c1")),
     (#"{"type":"later"}"#, .unknown(type: "later", id: nil)),
   ])
@@ -29,6 +34,8 @@ struct MessageTests {
     ),
     (#"{"id":"c1","result":{"sessionId":"s1","type":"sessionStarted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .sessionStarted(.init(sessionID: "s1"))))),
     (#"{"id":"c1","result":{"type":"turnCompleted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .turnCompleted))),
+    (#"{"id":"c1","result":{"content":{"id":1},"type":"commandAccepted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .commandAccepted(["id": 1])))),
+    (#"{"id":"c1","result":{"content":null,"type":"commandAccepted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .commandAccepted(nil)))),
     (#"{"id":"c1","text":"hi","type":"update"}"#, .update(.init(id: "c1", text: "hi"))),
     (#"{"id":"q1","result":{"type":"later"},"type":"reply"}"#, .reply(.init(id: "q1", result: .unknown(type: "later")))),
     (#"{"code":"unsupported","id":"q1","message":"No","type":"error"}"#, .error(.init(id: "q1", code: .unsupported, message: "No"))),

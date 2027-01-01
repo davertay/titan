@@ -1,4 +1,6 @@
 import ClientProtocol
+import DaemonEvents
+import DaemonStore
 import Foundation
 import Logging
 import ServiceLifecycle
@@ -8,20 +10,29 @@ public struct Daemon: Service {
   public static let version = "0.1.0"
   public static let hostExecutableVariable = HostExecutable.variable
 
+  /// Every type of event that the daemon's features append.
+  private static let eventTypes: [any DaemonEvent.Type] = []
+
+  /// The handler for every type of command that the daemon's features define.
+  private static let commandHandlers: [any CommandHandler] = []
+
+  private let database: DaemonDatabase
   private let services: [any Service]
   private let logger: Logger
 
-  /// Logs a warning if there is no host to launch, and then refuses to start sessions.
+  /// Logs a warning if there is no host to launch, and then refuses to start sessions. Throws if the name of an event type or a command is already taken.
   ///
   /// - Parameters:
+  ///   - database: Closed when the daemon stops.
   ///   - environment: Says where the host is. Hosts inherit it, except for variables starting with `TITAN_`.
   ///   - onRunning: Called with the port once clients and hosts can connect.
   public init(
     settings: ConnectionSettings,
+    database: DaemonDatabase,
     environment: [String: String],
     logger: Logger,
     onRunning: @escaping @Sendable (Int) async -> Void = { _ in }
-  ) {
+  ) throws {
     let hostTokens = InMemoryHostTokenStore()
     let port = ListeningPort()
     let launcher: any AgentSessionLaunching
@@ -36,7 +47,7 @@ public struct Daemon: Service {
       logger.warning("Can't start sessions", metadata: ["reason": "\(error.localizedDescription)"])
       launcher = UnavailableSessionLauncher(error: error)
     }
-    self.init(settings: settings, hostTokens: hostTokens, launcher: launcher, logger: logger) {
+    try self.init(settings: settings, database: database, hostTokens: hostTokens, launcher: launcher, logger: logger) {
       port.set($0)
       await onRunning($0)
     }
@@ -44,13 +55,19 @@ public struct Daemon: Service {
 
   init(
     settings: ConnectionSettings,
+    database: DaemonDatabase,
+    eventTypes: [any DaemonEvent.Type] = Self.eventTypes,
+    commandHandlers: [any CommandHandler] = Self.commandHandlers,
     hostTokens: any HostTokenStoring,
     launcher: any AgentSessionLaunching,
     logger: Logger,
     onRunning: @escaping @Sendable (Int) async -> Void
-  ) {
+  ) throws {
+    let eventLog = try EventLog(database: database, types: eventTypes)
+    let commands = try CommandRunner(eventLog: eventLog, handlers: commandHandlers)
     let connections = ConnectionCounter()
     let sessions = RunningSessions(launcher: launcher)
+    self.database = database
     self.logger = logger
     let requests = UnansweredRequests()
     // Services stop in reverse order: clients stay connected until they have the errors of the turns that shutdown fails.
@@ -62,7 +79,9 @@ public struct Daemon: Service {
         connections: connections,
         clientHandler: ClientRequestHandler(
           status: ProcessStatusReporter(version: Self.version, connections: connections),
-          sessions: sessions
+          sessions: sessions,
+          commands: commands,
+          logger: logger
         ),
         requests: requests,
         logger: logger,
@@ -75,6 +94,13 @@ public struct Daemon: Service {
 
   /// Runs until the surrounding service group shuts down.
   public func run() async throws {
+    defer {
+      do {
+        try database.close()
+      } catch {
+        logger.error("Can't close the database", metadata: ["reason": "\(error.localizedDescription)"])
+      }
+    }
     try await ServiceGroup(services: services, logger: logger).run()
   }
 }

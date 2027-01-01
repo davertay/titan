@@ -376,7 +376,7 @@ class SwiftWriter:
         self.definition_names = {definition.name for definition in protocol.definitions}
 
     def write(self):
-        lines = HEADER + block(f"public enum {SWIFT_CONSTANTS}", self.constants())
+        lines = HEADER + ["import JSONCoding", ""] + block(f"public enum {SWIFT_CONSTANTS}", self.constants())
         for definition in self.protocol.definitions:
             try:
                 lines += [""] + doc(definition.description) + self.definition(definition)

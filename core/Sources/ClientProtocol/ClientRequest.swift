@@ -1,3 +1,5 @@
+import JSONCoding
+
 /// Every request gets exactly one final message: a `reply` or an `error`.
 public enum ClientRequest: Codable, Hashable, Sendable {
   /// Queries only read, and are never saved.
@@ -18,7 +20,8 @@ public enum ClientRequest: Codable, Hashable, Sendable {
   }
 
   public struct Command: Codable, Hashable, Sendable {
-    /// Created by the client. Every message back carries the same id.
+    /// A new UUID for each command, created by the client and reused only to retry it. Saved IDs are shared by all clients.
+    /// Every message back carries the same id.
     public var id: String
     public var command: ClientCommand
 
@@ -87,7 +90,16 @@ public enum ClientCommand: Codable, Hashable, Sendable {
   case startSession
   /// Any number of `update` messages come before the final one.
   case sendPrompt(Prompt)
-  case unknown(type: String)
+  /// A command that a feature defines, or one that this version doesn't know.
+  case featureCommand(FeatureCommand)
+
+  /// No feature's command can have one of these names.
+  public static let reservedNames = Set(ReservedName.allCases.map(\.rawValue))
+
+  private enum ReservedName: String, CaseIterable {
+    case startSession
+    case sendPrompt
+  }
 
   public struct Prompt: Codable, Hashable, Sendable {
     public var sessionID: String
@@ -104,16 +116,44 @@ public enum ClientCommand: Codable, Hashable, Sendable {
     }
   }
 
+  public struct FeatureCommand: Codable, Hashable, Sendable {
+    public var name: String
+    /// The command itself. `null` if the message has none.
+    public var content: JSONValue
+
+    public init(name: String, content: JSONValue) {
+      self.name = name
+      self.content = content
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case name = "type"
+      case content
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      name = try container.decode(String.self, forKey: .name)
+      content = try container.decodeIfPresent(JSONValue.self, forKey: .content) ?? .null
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(name, forKey: .name)
+      if content != .null { try container.encode(content, forKey: .content) }
+    }
+  }
+
   private enum CodingKeys: String, CodingKey {
     case type
   }
 
   public init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
-    switch try container.decode(String.self, forKey: .type) {
-    case "startSession": self = .startSession
-    case "sendPrompt": self = .sendPrompt(try Prompt(from: decoder))
-    case let type: self = .unknown(type: type)
+    switch ReservedName(rawValue: try container.decode(String.self, forKey: .type)) {
+    case .startSession: self = .startSession
+    case .sendPrompt: self = .sendPrompt(try Prompt(from: decoder))
+    case nil: self = .featureCommand(try FeatureCommand(from: decoder))
     }
   }
 
@@ -121,12 +161,12 @@ public enum ClientCommand: Codable, Hashable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     switch self {
     case .startSession:
-      try container.encode("startSession", forKey: .type)
+      try container.encode(ReservedName.startSession.rawValue, forKey: .type)
     case .sendPrompt(let prompt):
-      try container.encode("sendPrompt", forKey: .type)
+      try container.encode(ReservedName.sendPrompt.rawValue, forKey: .type)
       try prompt.encode(to: encoder)
-    case .unknown(let type):
-      try container.encode(type, forKey: .type)
+    case .featureCommand(let command):
+      try command.encode(to: encoder)
     }
   }
 }

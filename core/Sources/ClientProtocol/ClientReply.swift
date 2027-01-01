@@ -1,3 +1,5 @@
+import JSONCoding
+
 /// A message from the daemon to a client.
 public enum ClientReply: Codable, Hashable, Sendable {
   case update(Update)
@@ -92,16 +94,25 @@ public struct ErrorCode: RawRepresentable, Codable, Hashable, Sendable {
   public static let launchFailed = Self(rawValue: "launchFailed")
   /// Updates may have been sent before the turn failed.
   public static let turnFailed = Self(rawValue: "turnFailed")
+  /// A feature's command broke and changed nothing. Sending it again with the same ID runs it again.
+  public static let commandFailed = Self(rawValue: "commandFailed")
+  /// The ID belongs to another feature command. Send this one with a new ID.
+  public static let reusedID = Self(rawValue: "reusedId")
+  /// A feature's command with this ID already ran, but its saved result can't be read. Sending it with a new ID does the work again.
+  public static let unreadableResult = Self(rawValue: "unreadableResult")
 }
 
 public enum RequestResult: Codable, Hashable, Sendable {
   case status(DaemonStatus)
   case sessionStarted(SessionStarted)
   case turnCompleted
+  /// The result of a feature's command.
+  case commandAccepted(JSONValue)
   case unknown(type: String)
 
   private enum CodingKeys: String, CodingKey {
     case type
+    case content
   }
 
   public init(from decoder: any Decoder) throws {
@@ -110,6 +121,7 @@ public enum RequestResult: Codable, Hashable, Sendable {
     case "status": self = .status(try DaemonStatus(from: decoder))
     case "sessionStarted": self = .sessionStarted(try SessionStarted(from: decoder))
     case "turnCompleted": self = .turnCompleted
+    case "commandAccepted": self = .commandAccepted(try container.decode(JSONValue.self, forKey: .content))
     case let type: self = .unknown(type: type)
     }
   }
@@ -125,6 +137,9 @@ public enum RequestResult: Codable, Hashable, Sendable {
       try session.encode(to: encoder)
     case .turnCompleted:
       try container.encode("turnCompleted", forKey: .type)
+    case .commandAccepted(let result):
+      try container.encode("commandAccepted", forKey: .type)
+      try container.encode(result, forKey: .content)
     case .unknown(let type):
       try container.encode(type, forKey: .type)
     }
