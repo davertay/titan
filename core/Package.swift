@@ -96,6 +96,7 @@ let package = Package(
         "DaemonSync",
         "WorkflowDatabase",
         .product(name: "CustomDump", package: "swift-custom-dump"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]

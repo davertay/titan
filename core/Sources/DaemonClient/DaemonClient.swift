@@ -77,12 +77,17 @@ public actor DaemonClient {
   ///
   /// - Parameter id: Identifies the command, which the daemon runs once however often it is sent. Without one, uses a new ID.
   public func send<Command: DaemonCommand>(_ command: Command, id: UUID? = nil) async throws -> CommandAccepted<Command.Result> {
+    try await start(command, id: id).accepted()
+  }
+
+  /// Like `send`, but returns without waiting for the answer. Returns `nil` if the connection has ended, so nothing was sent.
+  package func startIfOpen<Command: DaemonCommand>(_ command: Command, id: UUID) throws -> SentCommand<Command>? {
+    ending == nil ? try start(command, id: id) : nil
+  }
+
+  private func start<Command: DaemonCommand>(_ command: Command, id: UUID?) throws -> SentCommand<Command> {
     let featureCommand = ClientCommand.FeatureCommand(name: Command.name, content: try JSONValue(encoding: command))
-    let responses = send(id: id) { .command(.init(id: $0, command: .featureCommand(featureCommand))) }
-    guard case .commandAccepted(let accepted) = try await Self.result(of: responses),
-      let result = try? accepted.result.decoded(as: Command.Result.self)
-    else { throw DaemonClientError.unexpectedReply }
-    return CommandAccepted(result: result, lastEvent: accepted.lastEvent)
+    return SentCommand(responses: send(id: id) { .command(.init(id: $0, command: .featureCommand(featureCommand))) })
   }
 
   /// Follows the daemon's event log from a position, or from its beginning. Returns once the daemon says where it starts.
@@ -128,7 +133,7 @@ public actor DaemonClient {
     case event(LoggedEvent)
   }
 
-  private static func result(of responses: AsyncThrowingStream<Response, any Error>) async throws -> RequestResult {
+  static func result(of responses: AsyncThrowingStream<Response, any Error>) async throws -> RequestResult {
     for try await response in responses {
       if case .result(let result) = response { return result }
     }

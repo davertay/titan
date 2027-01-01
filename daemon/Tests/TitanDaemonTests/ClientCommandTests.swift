@@ -272,7 +272,7 @@ extension URLSessionWebSocketTask {
   }
 }
 
-private struct Said: DaemonEvent {
+struct Said: DaemonEvent {
   static let name = "test.said"
   var text: String
 
@@ -290,7 +290,7 @@ struct Say: DaemonCommand {
   }
 }
 
-private struct SayHandler: CommandHandler {
+struct SayHandler: CommandHandler {
   let runs = RunCounter()
   var onHandle: @Sendable (_ runs: Int) throws -> Void = { _ in }
   var onCommit: @Sendable () -> Void = {}
@@ -314,7 +314,7 @@ private struct ListenHandler: CommandHandler {
   func handle(_ command: Listen, in transaction: EventTransaction) throws -> String { "silence" }
 }
 
-private final class RunCounter: Sendable {
+final class RunCounter: Sendable {
   private let value = Mutex(0)
   var count: Int { value.withLock { $0 } }
 

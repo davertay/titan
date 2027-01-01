@@ -259,15 +259,6 @@ final class SyncClientTests {
   }
 }
 
-extension FakeDaemon {
-  fileprivate func makeConnection(tokenFile: ClientTokenFile? = nil) async throws -> DaemonClient {
-    let settings =
-      try tokenFile.map { try ConnectionSettings.forClient(environment: [:], tokenFile: $0) }
-      ?? ConnectionSettings(token: ClientToken(rawValue: "secret-token")!)
-    return try await DaemonClient(settings: settings) { try self.connect($0) }
-  }
-}
-
 private func added(_ id: Int) -> LoggedEvent {
   LoggedEvent(sequence: id, name: NoteAdded.name, payload: #"{"id":\#(id)}"#)
 }

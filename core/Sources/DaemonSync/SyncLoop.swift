@@ -10,6 +10,8 @@ struct SyncLoop: Sendable {
 
   let copy: SyncedCopy
   let state: ObservedValue<SyncState>
+  /// Has a value whenever the state is connected.
+  let connection: ObservedValue<OpenConnection?>
   let connect: SyncClient.Connect
   let clock: any Clock<Duration>
   let date: DateGenerator
@@ -35,6 +37,7 @@ struct SyncLoop: Sendable {
     }
     disconnected(.stopped)
     state.finish()
+    connection.finish()
   }
 
   /// Returns only by throwing.
@@ -45,10 +48,11 @@ struct SyncLoop: Sendable {
         try await syncUntilUnappliedEvent(with: client)
       } else {
         _ = try await client.status()
-        connected()
+        connected(client)
       }
       throw try await client.waitUntilClosed()
     } catch {
+      connection.set(nil)
       await client.close()
       throw error
     }
@@ -56,7 +60,7 @@ struct SyncLoop: Sendable {
 
   private func syncUntilUnappliedEvent(with client: DaemonClient) async throws {
     do {
-      try await copy.sync(with: client, onFollowing: connected)
+      try await copy.sync(with: client, onFollowing: { connected(client) })
     } catch let event as UnappliedEvent {
       var stopped = state.value
       stopped.unappliedEvent = event
@@ -64,7 +68,8 @@ struct SyncLoop: Sendable {
     }
   }
 
-  private func connected() {
+  private func connected(_ client: DaemonClient) {
+    connection.set(OpenConnection(client: client))
     Self.logger.notice("Connected to the daemon")
     setConnection(.connected)
   }
