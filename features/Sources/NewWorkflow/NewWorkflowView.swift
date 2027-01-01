@@ -8,6 +8,9 @@ struct NewWorkflowView: View {
   @Bindable
   var model: NewWorkflowModel
 
+  @State
+  private var isIconHovered = false
+
   @Environment(\.openWindow)
   private var openWindow
   @Environment(\.dismiss)
@@ -64,11 +67,16 @@ struct NewWorkflowView: View {
         Text(model.draft.emoji)
           .font(.system(size: 25))
           .frame(width: 40, height: 40)
-          .background(Palette.chip, in: RoundedRectangle(cornerRadius: 10, style: .circular))
+          .background {
+            RoundedRectangle(cornerRadius: 10, style: .circular)
+              .fill(Palette.chip)
+              .strokeBorder(iconBorderColor)
+          }
       }
       .buttonStyle(.plain)
       .help("Pick another emoji")
       .accessibilityLabel("Pick another emoji")
+      .onHover { isIconHovered = $0 }
       Text("New Workflow")
         .font(.system(size: 18, weight: .bold))
       Spacer()
@@ -132,6 +140,10 @@ struct NewWorkflowView: View {
       .disabled(!model.canStart)
     }
     .controlSize(.large)
+  }
+
+  private var iconBorderColor: Color {
+    isIconHovered ? Palette.mute : Palette.line
   }
 }
 
