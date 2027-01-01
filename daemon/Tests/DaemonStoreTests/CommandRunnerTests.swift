@@ -144,6 +144,43 @@ final class CommandRunnerTests {
   }
 
   @Test
+  func cancellingCallerStopsNeitherCommandNorWorkAfterCommit() async throws {
+    let (started, start) = AsyncStream<Void>.makeStream()
+    let resume = DispatchSemaphore(value: 0)
+    let database = try openDatabase()
+    let workIsCancelled = Mutex<Bool?>(nil)
+    let handler = AddNoteHandler(
+      onHandle: { _ in
+        start.finish()
+        resume.wait()
+      },
+      onCommit: { _ in workIsCancelled.withLock { $0 = Task.isCancelled } }
+    )
+    let runner = try makeRunner(database, handler)
+    let caller = Task { try await runner.run(AddNote(text: "first"), id: "a") }
+    for await _ in started {}
+    caller.cancel()
+    resume.signal()
+    #expect(try await caller.value.id == 1)
+    #expect(workIsCancelled.withLock { $0 } == false)
+    #expect(try Contents(database).commands.count == 1)
+    try database.close()
+  }
+
+  @Test
+  func reservedNamesAreRefused() throws {
+    let database = try openDatabase()
+    let eventLog = try EventLog(database: database, types: [])
+    #expect(throws: CommandRunnerError.reservedName("startSession")) {
+      try CommandRunner(eventLog: eventLog, handlers: [ReservedNameHandler<StartSession>()])
+    }
+    #expect(throws: CommandRunnerError.reservedName("sendPrompt")) {
+      try CommandRunner(eventLog: eventLog, handlers: [ReservedNameHandler<SendPrompt>()])
+    }
+    try database.close()
+  }
+
+  @Test
   func unlistedCommandIsReportedAndSavesNothing() async throws {
     try await withRunner { database, runner in
       let error = CommandRunnerError.unlistedType("DaemonStoreTests.UnlistedAddNote")
@@ -203,6 +240,20 @@ extension Contents {
       )
     }
   }
+}
+
+private struct StartSession: DaemonCommand {
+  typealias Result = Bool
+  static let name = "startSession"
+}
+
+private struct SendPrompt: DaemonCommand {
+  typealias Result = Bool
+  static let name = "sendPrompt"
+}
+
+private struct ReservedNameHandler<Command: DaemonCommand>: CommandHandler where Command.Result == Bool {
+  func handle(_ command: Command, in transaction: EventTransaction) throws -> Bool { true }
 }
 
 private final class Counter: Sendable {

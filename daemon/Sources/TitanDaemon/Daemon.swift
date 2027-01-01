@@ -17,12 +17,10 @@ public struct Daemon: Service {
   private static let commandHandlers: [any CommandHandler] = []
 
   private let database: DaemonDatabase
-  private let eventLog: EventLog
-  private let commandRunner: CommandRunner
   private let services: [any Service]
   private let logger: Logger
 
-  /// Logs a warning if there is no host to launch, and then refuses to start sessions. Throws if two event types or two commands have the same name.
+  /// Logs a warning if there is no host to launch, and then refuses to start sessions. Throws if the name of an event type or a command is already taken.
   ///
   /// - Parameters:
   ///   - database: Closed when the daemon stops.
@@ -65,8 +63,8 @@ public struct Daemon: Service {
     logger: Logger,
     onRunning: @escaping @Sendable (Int) async -> Void
   ) throws {
-    eventLog = try EventLog(database: database, types: eventTypes)
-    commandRunner = try CommandRunner(eventLog: eventLog, handlers: commandHandlers)
+    let eventLog = try EventLog(database: database, types: eventTypes)
+    let commands = try CommandRunner(eventLog: eventLog, handlers: commandHandlers)
     let connections = ConnectionCounter()
     let sessions = RunningSessions(launcher: launcher)
     self.database = database
@@ -81,7 +79,9 @@ public struct Daemon: Service {
         connections: connections,
         clientHandler: ClientRequestHandler(
           status: ProcessStatusReporter(version: Self.version, connections: connections),
-          sessions: sessions
+          sessions: sessions,
+          commands: commands,
+          logger: logger
         ),
         requests: requests,
         logger: logger,

@@ -19,15 +19,19 @@ public struct EventLog: Sendable {
   }
 
   /// Runs `body` in one transaction. Everything it does rolls back if it throws, or if any event can't be appended.
-  /// Returns after the commit and the work registered with `afterCommit`.
-  public func write<Result: Sendable>(_ body: @Sendable (EventTransaction) throws -> Result) async throws -> Result {
-    let (result, work) = try await writer.write { db in
-      let transaction = EventTransaction(db: db, listedTypes: listedTypes)
-      let result = try body(transaction)
-      if let failure = transaction.failure { throw failure }
-      return (result, transaction.workAfterCommit)
+  /// Returns after the commit and the work registered with `afterCommit`. Cancelling the calling task stops neither.
+  public func write<Result: Sendable>(_ body: @escaping @Sendable (EventTransaction) throws -> Result) async throws -> Result {
+    // In the calling task, cancellation could interrupt the transaction or reach the work.
+    try await Task {
+      let (result, work) = try await writer.write { db in
+        let transaction = EventTransaction(db: db, listedTypes: listedTypes)
+        let result = try body(transaction)
+        if let failure = transaction.failure { throw failure }
+        return (result, transaction.workAfterCommit)
+      }
+      for start in work { start() }
+      return result
     }
-    for start in work { start() }
-    return result
+    .value
   }
 }

@@ -21,6 +21,15 @@ A feature changes state by appending events with `EventLog`. Each is a `DaemonEv
 
 A client's request to change state is a `DaemonCommand`, also in `DaemonEvents`. Its `CommandHandler` is listed in `Daemon.commandHandlers`. `CommandRunner` runs each command ID once: a result or a `CommandRefusal` is saved and returned to a retry, and any other error saves nothing. Handlers run inside the transaction, so start slow work with `afterCommit`. `startSession` and `sendPrompt` don't use this yet.
 
+A client sends a feature's command with its name as the `type` and its JSON as the `content`, and gets the result back in `commandAccepted`:
+
+```json
+{"type":"command","id":"c1","command":{"type":"note.add","content":{"text":"hi"}}}
+{"type":"reply","id":"c1","result":{"type":"commandAccepted","content":{"id":1}}}
+```
+
+A refusal reaches the client with its own code and message, so never put internal details in one. Any other error is logged, and the client gets only `commandFailed`.
+
 Hosts get the daemon's environment without any `TITAN_` variable, plus their own `TITAN_HOST_TOKEN`.
 
 ## Log

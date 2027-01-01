@@ -1,4 +1,5 @@
 import ClientProtocol
+import DaemonEvents
 import DaemonStore
 import Foundation
 import Logging
@@ -11,14 +12,27 @@ let testHostToken = HostToken(rawValue: "host-token")!
 let noOpLogger = Logger(label: "test") { _ in SwiftLogNoOpLogHandler() }
 
 /// Runs a daemon on a free port for the length of `body`, then shuts it down and waits for it to stop.
+/// Without a database file, uses a throwaway one.
 func withDaemon<Result: Sendable>(
+  databaseFile: DatabaseFile? = nil,
+  eventTypes: [any DaemonEvent.Type] = [],
+  commandHandlers: [any CommandHandler] = [],
   hostTokens: any HostTokenStoring = InMemoryHostTokenStore(),
   launcher: any AgentSessionLaunching = FakeSessionLauncher(),
   logger: Logger = noOpLogger,
   _ body: (Int) async throws -> Result
 ) async throws -> Result {
-  try await withRunningDaemon(logger: logger) { settings, database, onRunning in
-    try Daemon(settings: settings, database: database, hostTokens: hostTokens, launcher: launcher, logger: logger, onRunning: onRunning)
+  try await withRunningDaemon(databaseFile: databaseFile, logger: logger) { settings, database, onRunning in
+    try Daemon(
+      settings: settings,
+      database: database,
+      eventTypes: eventTypes,
+      commandHandlers: commandHandlers,
+      hostTokens: hostTokens,
+      launcher: launcher,
+      logger: logger,
+      onRunning: onRunning
+    )
   } body: { port in
     try await body(port)
   }
@@ -37,8 +51,9 @@ func withDaemon<Result: Sendable>(
   }
 }
 
-/// `makeDaemon` must use the settings, throwaway database and callback it is given.
+/// `makeDaemon` must use the settings, database and callback it is given.
 private func withRunningDaemon<Result: Sendable>(
+  databaseFile: DatabaseFile? = nil,
   logger: Logger,
   makeDaemon: (ConnectionSettings, DaemonDatabase, @escaping @Sendable (Int) async -> Void) throws -> Daemon,
   body: (Int) async throws -> Result
@@ -46,7 +61,7 @@ private func withRunningDaemon<Result: Sendable>(
   let (ports, continuation) = AsyncStream<Int>.makeStream()
   let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: folder) }
-  let database = try DaemonDatabase(file: DatabaseFile(url: folder.appending(path: "daemon.sqlite")))
+  let database = try DaemonDatabase(file: databaseFile ?? DatabaseFile(url: folder.appending(path: "daemon.sqlite")))
   let daemon = try makeDaemon(ConnectionSettings(port: 0, token: testToken), database) { continuation.yield($0) }
   let group = ServiceGroup(services: [daemon], logger: logger)
   let running = Task {
