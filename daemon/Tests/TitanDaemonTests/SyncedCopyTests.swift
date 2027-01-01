@@ -104,20 +104,63 @@ final class SyncedCopyTests {
   }
 
   @Test
-  func recreatedDaemonDatabaseEndsSyncingAndLeavesCopyUnchanged() async throws {
+  func copyIsRebuiltAfterDaemonDatabaseIsRecreated() async throws {
+    let copy = try openCopy()
+    try await withJournalDaemon { port, database in
+      try await append(1...9, to: database)
+      try await syncCopy(copy, upTo: 9, port: port)
+    }
+    let oldLogID = try await copy.position?.logID
+    try FileManager.default.removeItem(at: daemonFile.url.deletingLastPathComponent())
+    try await withJournalDaemon { port, database in
+      try await append(11...15, to: database)
+      let syncing = try await startSyncing(copy, port: port)
+      try await waitForEvent(5, in: copy, ofLogOtherThan: oldLogID)
+      try expectSameTables(copy, database)
+      try await append(16...16, to: database)
+      try await waitForEvent(6, in: copy)
+      try expectSameTables(copy, database)
+      try await stop(syncing)
+    }
+  }
+
+  @Test
+  func copyIsRebuiltAfterDaemonDatabaseIsRestoredFromBackup() async throws {
+    let copy = try openCopy()
+    let daemonFolder = daemonFile.url.deletingLastPathComponent()
+    let backup = folder.appending(path: "backup")
+    try await withJournalDaemon { _, database in
+      try await append(1...3, to: database)
+      try database.close()
+    }
+    try FileManager.default.copyItem(at: daemonFolder, to: backup)
+    try await withJournalDaemon { port, database in
+      try await append(4...9, to: database)
+      try await syncCopy(copy, upTo: 9, port: port)
+    }
+    try FileManager.default.removeItem(at: daemonFolder)
+    try FileManager.default.moveItem(at: backup, to: daemonFolder)
+    try await withJournalDaemon { port, database in
+      let syncing = try await startSyncing(copy, port: port)
+      while try await copy.position?.sequence != 3 { try await Task.sleep(for: .milliseconds(1)) }
+      try expectSameTables(copy, database)
+      try await stop(syncing)
+    }
+  }
+
+  @Test
+  func copyIsNotWipedUntilDaemonAnswers() async throws {
     let copy = try openCopy()
     try await withJournalDaemon { port, database in
       try await append(1...3, to: database)
-      let syncing = try await startSyncing(copy, port: port)
-      try await waitForEvent(3, in: copy)
-      try await stop(syncing)
+      try await syncCopy(copy, upTo: 3, port: port)
     }
     let position = try await copy.position
     try FileManager.default.removeItem(at: daemonFile.url.deletingLastPathComponent())
-    try await withJournalDaemon { port, database in
-      try await append(1...5, to: database)
-      let syncing = try await startSyncing(copy, port: port)
-      await #expect(throws: SyncedCopyError.differentLog) { try await syncing.value }
+    try await withJournalDaemon { port, _ in
+      let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+      await client.close()
+      await #expect(throws: DaemonClientError.disconnected) { try await copy.sync(with: client) }
     }
     #expect(try await copy.position == position)
     expectNoDifference(try entries(in: copy.database), expectedEntries(upTo: 3))
@@ -138,6 +181,12 @@ final class SyncedCopyTests {
     return Task { try await copy.sync(with: client) }
   }
 
+  private func syncCopy(_ copy: SyncedCopy, upTo sequence: Int, port: Int) async throws {
+    let syncing = try await startSyncing(copy, port: port)
+    try await waitForEvent(sequence, in: copy)
+    try await stop(syncing)
+  }
+
   private func stop(_ syncing: Task<Void, any Error>) async throws {
     syncing.cancel()
     await #expect(throws: CancellationError.self) { try await syncing.value }
@@ -151,8 +200,9 @@ final class SyncedCopyTests {
   }
 
   /// Runs until the suite's time limit if the event never arrives.
-  private func waitForEvent(_ sequence: Int, in copy: SyncedCopy) async throws {
-    while try await copy.position?.sequence ?? 0 < sequence {
+  private func waitForEvent(_ sequence: Int, in copy: SyncedCopy, ofLogOtherThan oldLogID: String? = nil) async throws {
+    while true {
+      if let position = try await copy.position, position.logID != oldLogID, position.sequence >= sequence { return }
       try await Task.sleep(for: .milliseconds(1))
     }
   }

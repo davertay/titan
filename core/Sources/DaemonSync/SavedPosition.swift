@@ -1,7 +1,7 @@
 import ClientProtocol
 import SQLiteData
 
-/// The one row that says which log the copy follows and the last event it has. There is none until the first event.
+/// The one row that says which log the copy follows and the last event it has. A new copy has none until its first event.
 @Table("syncPosition")
 struct SavedPosition: Hashable, Sendable {
   static let migrationName = "Create 'syncPosition' table"
@@ -32,13 +32,5 @@ struct SavedPosition: Hashable, Sendable {
       """
     )
     .execute(db)
-  }
-
-  /// Whether the file is empty, or is a copy without events, which could be one whose creation was interrupted.
-  static func canCreateTables(in db: Database) throws -> Bool {
-    guard try db.tableExists(tableName) else {
-      return try #sql(#"SELECT count(*) FROM "sqlite_master""#, as: Int.self).fetchOne(db) == 0
-    }
-    return try fetchOne(db) == nil
   }
 }

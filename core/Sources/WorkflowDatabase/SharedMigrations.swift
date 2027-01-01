@@ -6,6 +6,9 @@ extension DatabaseMigrator {
   /// New clients replay old events into the latest tables. After a change to a table or event, old events must still
   /// give the right rows. If they can't, delete the daemon's database instead of migrating it.
   ///
+  /// Clients wipe their copies after any change here, and delete every row when the daemon's log is replaced. So don't
+  /// insert rows here, or use `ON DELETE RESTRICT` or delete triggers.
+  ///
   /// The daemon registers its own migrations too, so neither set may depend on the other's tables.
   public mutating func registerSharedMigrations() {
     registerMigration(

@@ -11,23 +11,32 @@ import WorkflowDatabase
 public final class SyncedCopy: Sendable {
   private let writer: any DatabaseWriter
   private let eventTypes: [String: any DaemonEvent.Type]
+  private let onRebuild: @Sendable (RebuildReason) -> Void
 
   /// For querying and observing the copy. Only `sync(with:)` changes it.
   public var database: any DatabaseReader { writer }
 
   /// Opens the copy, and creates it if there is no file. The folder must exist.
   ///
-  /// Throws `SyncedCopyError.differentTables`, and leaves the file's tables as they are, if they aren't the ones this version uses.
+  /// Wipes the copy if its tables aren't the ones this version uses, because replaying the log is the only way to fill them.
+  /// Throws `SyncedCopyError.notACopy`, and leaves the file's tables as they are, if it is some other database.
   public convenience init(file: URL) throws {
     try self.init(file: file, eventTypes: SharedEvents.types) { $0.registerSharedMigrations() }
   }
 
-  init(file: URL, eventTypes: [any DaemonEvent.Type], registerTables: (inout DatabaseMigrator) -> Void) throws {
+  /// - Parameter onRebuild: Called after each wipe.
+  init(
+    file: URL,
+    eventTypes: [any DaemonEvent.Type],
+    onRebuild: @escaping @Sendable (RebuildReason) -> Void = { $0.log() },
+    registerTables: (inout DatabaseMigrator) -> Void
+  ) throws {
     var typesByName: [String: any DaemonEvent.Type] = [:]
     for type in eventTypes {
       guard typesByName.updateValue(type, forKey: type.name) == nil else { throw SyncedCopyError.duplicateName(type.name) }
     }
     self.eventTypes = typesByName
+    self.onRebuild = onRebuild
 
     var migrator = DatabaseMigrator()
     migrator.registerMigration(SavedPosition.migrationName, migrate: SavedPosition.createTable(_:))
@@ -36,15 +45,26 @@ public final class SyncedCopy: Sendable {
     let path = file.path(percentEncoded: false)
     // SQLiteData's `defaultDatabase(path:)` ignores the path in tests.
     writer = try DatabasePool(path: path)
-    if try writer.read(SavedPosition.canCreateTables(in:)) { try migrator.migrate(writer) }
-    let isCurrent = try writer.read { try migrator.hasCompletedMigrations($0) && !migrator.hasSchemaChanges($0) }
-    guard isCurrent else { throw SyncedCopyError.differentTables(path: path) }
+    switch try writer.read({ try CopyContents(of: $0, migrator: migrator) }) {
+    case .currentTables:
+      break
+    case .nothing:
+      try migrator.migrate(writer)
+    case .differentTables:
+      try writer.erase()
+      onRebuild(.differentTables)
+      try migrator.migrate(writer)
+    case .notACopy:
+      throw SyncedCopyError.notACopy(path: path)
+    }
   }
 
   /// Applies the events that the copy has missed, then each new one as it arrives. Runs until it is cancelled or throws.
   ///
   /// Each event is saved in one transaction with the position it moves the copy to, so the copy stays at the last event applied
   /// however this ends. Calling it again carries on from there.
+  ///
+  /// If the daemon's log isn't the one the copy follows, or ends before the copy does, wipes the copy and replays the log.
   ///
   /// Throws a `DaemonClientError` if the connection ends, or a `SyncedCopyError` if the copy can't follow the daemon's log.
   public func sync(with client: DaemonClient) async throws {
@@ -64,7 +84,10 @@ public final class SyncedCopy: Sendable {
     startingAt start: LogPosition,
     to position: LogPosition?
   ) async throws {
-    guard start == position ?? LogPosition(logID: start.logID, sequence: 0) else { throw SyncedCopyError.differentLog }
+    if start != position {
+      guard start.sequence == 0 else { throw SyncedCopyError.missingEvents(after: 0, before: start.sequence + 1) }
+      if let position { try await rebuild(from: position, startingAt: start) }
+    }
     for try await event in events {
       try await apply(event, logID: start.logID)
     }
@@ -72,11 +95,25 @@ public final class SyncedCopy: Sendable {
     throw CancellationError()
   }
 
+  /// Empties the tables instead of recreating them, so that database observers keep working.
+  private func rebuild(from position: LogPosition, startingAt start: LogPosition) async throws {
+    try await writer.write { db in
+      guard try SavedPosition.fetchOne(db)?.position == position else { throw SyncedCopyError.changedByAnotherSync }
+      try CopyContents.deleteRows(in: db)
+      try SavedPosition.save(start, in: db)
+    }
+    onRebuild(
+      start.logID == position.logID
+        ? .pastEndOfLog(position)
+        : .differentLog(copy: position.logID, daemon: start.logID)
+    )
+  }
+
   private func apply(_ event: LoggedEvent, logID: String) async throws {
     do {
       try await writer.write { [eventTypes] db in
         let position = try SavedPosition.fetchOne(db)?.position ?? LogPosition(logID: logID, sequence: 0)
-        guard position.logID == logID else { throw SyncedCopyError.differentLog }
+        guard position.logID == logID else { throw SyncedCopyError.changedByAnotherSync }
         guard event.sequence > position.sequence else { return }
         guard event.sequence == position.sequence + 1 else {
           throw SyncedCopyError.missingEvents(after: position.sequence, before: event.sequence)
