@@ -12,28 +12,15 @@ struct CommandSender: Sendable {
   let clock: any Clock<Duration>
 
   func send<Command: DaemonCommand>(_ command: Command, id: UUID) async throws -> CommandAccepted<Command.Result> {
-    try await withThrowingTaskGroup(of: CommandAccepted<Command.Result>?.self) { group in
-      group.addTask {
+    do {
+      return try await withTimeLimit(Self.timeLimit, clock: clock) {
         let accepted = try await sendUntilAnswered(command, id: id)
         if let lastEvent = accepted.lastEvent { await waitUntilCopied(lastEvent) }
         return accepted
       }
-      group.addTask {
-        try? await clock.sleep(for: Self.timeLimit)
-        return nil
-      }
-      defer { group.cancelAll() }
-      do {
-        while let finished = try await group.next() {
-          if let accepted = finished { return accepted }
-          // Only the sending task knows whether the command was sent or accepted, so let it end with the result or error.
-          group.cancelAll()
-        }
-      } catch let error as CommandError {
-        try Task.checkCancellation()
-        throw error
-      }
-      throw CancellationError()
+    } catch let error as CommandError {
+      try Task.checkCancellation()
+      throw error
     }
   }
 
@@ -45,9 +32,9 @@ struct CommandSender: Sendable {
   /// Throws a `CommandError` if it is cancelled, or the client stops, before there is an answer.
   private func sendUntilAnswered<Command: DaemonCommand>(_ command: Command, id: UUID) async throws -> CommandAccepted<Command.Result> {
     var wasSent = false
-    for await connection in connection.values() {
+    for await current in connection.values() {
       if Task.isCancelled { break }
-      guard let sent = try await connection?.client.startIfOpen(command, id: id) else { continue }
+      guard let sent = try await current?.client.startIfOpen(command, id: id) else { continue }
       wasSent = true
       do {
         return try await sent.accepted()
