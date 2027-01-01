@@ -6,10 +6,10 @@ import IssueReporting
 import JSONCoding
 import SQLiteData
 
-/// Runs each command ID once. A result or a `CommandRefusal` is saved, and a retry gets it back, even if the retry's content differs.
+/// Runs each command ID once. A result or a `CommandRefusal` is saved, and a retry gets it back.
 ///
-/// Any other error undoes the command's changes and saves nothing, so a retry runs again. Reusing an ID saved for a command with a
-/// different name throws `CommandRunnerError.reusedID`, and leaves the saved outcome as it is.
+/// Any other error undoes the command's changes and saves nothing, so a retry runs again. Reusing a saved ID with a different name
+/// or content throws `CommandRunnerError.reusedID`, and leaves the saved outcome as it is.
 public struct CommandRunner: Sendable {
   private let eventLog: EventLog
   private let handlers: [String: any CommandHandler]
@@ -36,29 +36,40 @@ public struct CommandRunner: Sendable {
 
   private func run<Command: DaemonCommand>(_ command: ClientCommand.FeatureCommand, as type: Command.Type, id: String) async throws -> JSONValue {
     guard let decoded = try? command.content.decoded(as: type) else { throw CommandRunnerError.unreadableCommand(command.name) }
-    return try JSONValue(encoding: await run(decoded, id: id))
+    return try JSONValue(encoding: await run(decoded, content: command.content, id: id))
   }
 
   /// Throws a `CommandRefusal` if the command is refused.
   ///
   /// - Parameter id: Created by the client.
   public func run<Command: DaemonCommand>(_ command: Command, id: String) async throws -> Command.Result {
+    try await run(command, content: JSONValue(encoding: command), id: id)
+  }
+
+  /// - Parameter content: The command as it was sent. Encoding `command` again could differ after an update, and make a retry look new.
+  private func run<Command: DaemonCommand>(_ command: Command, content: JSONValue, id: String) async throws -> Command.Result {
     guard let handler = handlers[Command.name] as? any CommandHandler<Command> else {
       let error = CommandRunnerError.unlistedType(String(reflecting: Command.self))
       reportIssue(error.localizedDescription)
       throw error
     }
+    let contentHash = try CommandRecord.hash(of: content)
     let outcome = try await eventLog.write { transaction in
       if let saved = try CommandRecord.find(id).fetchOne(transaction.db) {
-        guard saved.command == Command.name else { throw CommandRunnerError.reusedID(id, savedCommand: saved.command) }
-        return try JSONDecoder().decode(CommandOutcome<Command.Result>.self, from: Data(saved.outcome.utf8))
+        guard saved.command == Command.name, saved.contentHash == contentHash else {
+          throw CommandRunnerError.reusedID(id, savedCommand: saved.command)
+        }
+        guard let outcome = try? JSONDecoder().decode(CommandOutcome<Command.Result>.self, from: Data(saved.outcome.utf8)) else {
+          throw CommandRunnerError.unreadableResult(id, command: saved.command)
+        }
+        return outcome
       }
       let outcome = try handler.outcome(of: command, in: transaction)
       let json = String(decoding: try JSONEncoder().encode(outcome), as: UTF8.self)
       @Dependency(\.date.now)
       var now
       try CommandRecord.insert {
-        CommandRecord(commandID: id, command: Command.name, outcome: json, createdAt: now)
+        CommandRecord(commandID: id, command: Command.name, contentHash: contentHash, outcome: json, createdAt: now)
       }
       .execute(transaction.db)
       return outcome

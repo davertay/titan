@@ -1,5 +1,7 @@
+import CryptoKit
 import DaemonEvents
 import Foundation
+import JSONCoding
 import SQLiteData
 
 @Table("commandResults")
@@ -7,9 +9,17 @@ struct CommandRecord: Hashable, Sendable {
   @Column(primaryKey: true)
   let commandID: String
   var command: String
+  var contentHash: String
   /// A `CommandOutcome` as JSON.
   var outcome: String
   var createdAt: Date
+
+  /// Ignores the order of keys, because a client can encode a retry in a different order.
+  static func hash(of content: JSONValue) throws -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    return SHA256.hash(data: try encoder.encode(content)).map { String(format: "%02x", $0) }.joined()
+  }
 }
 
 enum CommandOutcome<Result: Codable & Sendable>: Codable, Sendable {

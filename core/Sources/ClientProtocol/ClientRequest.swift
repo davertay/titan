@@ -20,7 +20,8 @@ public enum ClientRequest: Codable, Hashable, Sendable {
   }
 
   public struct Command: Codable, Hashable, Sendable {
-    /// Created by the client. Every message back carries the same id.
+    /// A new UUID for each command, created by the client and reused only to retry it. Saved IDs are shared by all clients.
+    /// Every message back carries the same id.
     public var id: String
     public var command: ClientCommand
 

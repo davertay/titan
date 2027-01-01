@@ -66,7 +66,11 @@ struct ClientRequestHandler: Sendable {
     } catch let error as CommandRunnerError {
       switch error {
       case .unknownCommand: return .error(.init(id: id, code: .unsupported, message: error.localizedDescription))
-      case .reusedID, .unreadableCommand: return .error(.init(id: id, code: .invalid, message: error.localizedDescription))
+      case .reusedID: return .error(.init(id: id, code: .reusedID, message: error.localizedDescription))
+      case .unreadableCommand: return .error(.init(id: id, code: .invalid, message: error.localizedDescription))
+      case .unreadableResult:
+        logger.error("Can't read a command's saved result", metadata: ["command": "\(command.name)", "commandID": "\(id)"])
+        return .error(.init(id: id, code: .unreadableResult, message: error.localizedDescription))
       case .unlistedType: return failure(of: command, id: id, error: error)
       }
     } catch {

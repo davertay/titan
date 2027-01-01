@@ -31,6 +31,7 @@ private func createTableCommandResults(_ db: Database) throws {
     CREATE TABLE "commandResults" (
       "commandID" TEXT NOT NULL PRIMARY KEY,
       "command" TEXT NOT NULL,
+      "contentHash" TEXT NOT NULL,
       "outcome" TEXT NOT NULL,
       "createdAt" TEXT NOT NULL
     ) STRICT

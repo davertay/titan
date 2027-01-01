@@ -2,6 +2,7 @@ import CustomDump
 import DaemonEvents
 import DependenciesTestSupport
 import Foundation
+import JSONCoding
 import SQLiteData
 import Synchronization
 import Testing
@@ -24,7 +25,15 @@ struct CommandRunnerTests {
       expectNoDifference(contents.notes, [Note(id: 1, text: "first")])
       expectNoDifference(
         contents.commands,
-        [CommandRecord(commandID: "a", command: "note.add", outcome: #"{"result":{"id":1}}"#, createdAt: now)]
+        [
+          CommandRecord(
+            commandID: "a",
+            command: "note.add",
+            contentHash: "a6ed1c596ebafc4723b8c295c4ebe7e062c014debf0d341251bf5fb92d26b229",
+            outcome: #"{"result":{"id":1}}"#,
+            createdAt: now
+          )
+        ]
       )
     }
   }
@@ -97,6 +106,40 @@ struct CommandRunnerTests {
     expectNoDifference(try Contents(database), before)
     #expect(await outcome { try await runner.run(AddNote(text: text), id: "a") } == first)
     try database.close()
+  }
+
+  @Test
+  func reusingIDWithDifferentContentThrowsAndKeepsSavedOutcome() async throws {
+    try await withRunner { database, runner in
+      _ = try await runner.run(AddNote(text: "first"), id: "a")
+      let before = try Contents(database)
+      await #expect(throws: CommandRunnerError.reusedID("a", savedCommand: "note.add")) {
+        try await runner.run(AddNote(text: "second"), id: "a")
+      }
+      expectNoDifference(try Contents(database), before)
+      #expect(handled.count == 1)
+    }
+  }
+
+  @Test
+  func hashIgnoresKeyOrderOnly() throws {
+    let hash = try CommandRecord.hash(of: JSONValue(parsing: Data(#"{"a":1,"b":{"c":2,"d":[3,4]}}"#.utf8)))
+    #expect(try CommandRecord.hash(of: JSONValue(parsing: Data(#"{"b":{"d":[3,4],"c":2},"a":1}"#.utf8))) == hash)
+    #expect(try CommandRecord.hash(of: JSONValue(parsing: Data(#"{"a":1,"b":{"c":2,"d":[4,3]}}"#.utf8))) != hash)
+  }
+
+  @Test
+  func unreadableSavedResultIsNotRunAgain() async throws {
+    try await withRunner { database, runner in
+      _ = try await runner.run(AddNote(text: "first"), id: "a")
+      try await database.writer.write { try $0.execute(sql: #"UPDATE commandResults SET outcome = '{"result":{"old":1}}'"#) }
+      let before = try Contents(database)
+      await #expect(throws: CommandRunnerError.unreadableResult("a", command: "note.add")) {
+        try await runner.run(AddNote(text: "first"), id: "a")
+      }
+      expectNoDifference(try Contents(database), before)
+      #expect(handled.count == 1)
+    }
   }
 
   @Test

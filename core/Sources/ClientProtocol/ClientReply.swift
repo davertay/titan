@@ -85,7 +85,7 @@ public struct ErrorCode: RawRepresentable, Codable, Hashable, Sendable {
 
   /// The daemon doesn't know this type of request.
   public static let unsupported = Self(rawValue: "unsupported")
-  /// The request isn't a well-formed message, or reuses the ID of a different command.
+  /// The request isn't a well-formed message.
   public static let invalid = Self(rawValue: "invalid")
   /// No session with this ID is running. It may have ended.
   public static let unknownSession = Self(rawValue: "unknownSession")
@@ -96,6 +96,10 @@ public struct ErrorCode: RawRepresentable, Codable, Hashable, Sendable {
   public static let turnFailed = Self(rawValue: "turnFailed")
   /// A feature's command broke and changed nothing. Sending it again with the same ID runs it again.
   public static let commandFailed = Self(rawValue: "commandFailed")
+  /// The ID belongs to another feature command. Send this one with a new ID.
+  public static let reusedID = Self(rawValue: "reusedId")
+  /// A feature's command with this ID already ran, but its saved result can't be read. Sending it with a new ID does the work again.
+  public static let unreadableResult = Self(rawValue: "unreadableResult")
 }
 
 public enum RequestResult: Codable, Hashable, Sendable {

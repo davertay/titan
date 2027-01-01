@@ -61,23 +61,45 @@ final class ClientCommandTests {
     #expect(try savedRecords().commands.count == 1)
   }
 
-  @Test
-  func reusingIDForDifferentCommandIsInvalid() async throws {
+  @Test(arguments: [#"{"type":"test.listen","content":{}}"#, #"{"type":"test.say","content":{"text":"bye"}}"#])
+  func reusingIDForDifferentCommandIsRefused(command: String) async throws {
     let (first, reused, retried) = try await withSayingDaemon { port in
       try await withClient(port) { client in
         (
           try await client.send(Say(text: "hi"), id: "c1"),
-          try await client.exchange(#"{"type":"command","id":"c1","command":{"type":"test.listen","content":{}}}"#),
+          try await client.exchange(#"{"type":"command","id":"c1","command":\#(command)}"#),
           try await client.send(Say(text: "hi"), id: "c1")
         )
       }
     }
     #expect(
       reused
-        == #"{"code":"invalid","id":"c1","message":"The command ID \"c1\" was already used for the command \"test.say\". Send this command with a new ID.","type":"error"}"#
+        == #"{"code":"reusedId","id":"c1","message":"The command ID \"c1\" was already used for another command, \"test.say\". Send this command with a new ID.","type":"error"}"#
     )
     #expect(retried == first)
     expectNoDifference(try savedRecords().commands.map(\.command), ["test.say"])
+  }
+
+  @Test
+  func unreadableSavedResultIsNotReportedAsUnchanged() async throws {
+    let handler = SayHandler()
+    let log = LogRecorder()
+    func say() async throws -> String {
+      try await withSayingDaemon(handler, logger: log.logger) { port in
+        try await withClient(port) { try await $0.send(Say(text: "hi"), id: "c1") }
+      }
+    }
+    _ = try await say()
+    let database = try DaemonDatabase(file: file)
+    try await database.writer.write { try $0.execute(sql: #"UPDATE commandResults SET outcome = '{"result":{"old":1}}'"#) }
+    try database.close()
+
+    #expect(
+      try await say()
+        == #"{"code":"unreadableResult","id":"c1","message":"The command \"test.say\" with the ID \"c1\" already ran, but this daemon can't read its saved result.","type":"error"}"#
+    )
+    #expect(handler.runs.count == 1)
+    #expect(log.warnings.contains { $0.contains("saved result") && $0.contains("c1") })
   }
 
   @Test
