@@ -8,17 +8,11 @@ import Testing
 
 @testable import DaemonStore
 
-private let now = Date(timeIntervalSince1970: 1_234_567_890)
-
 @Suite(.dependency(\.date.now, now))
-final class CommandRunnerTests {
-  private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+struct CommandRunnerTests {
+  private let notesDatabase = NotesDatabase()
   private let handled = Counter()
   private let committed = Counter()
-
-  deinit {
-    try? FileManager.default.removeItem(at: folder)
-  }
 
   @Test
   func savesEventsChangesAndResult() async throws {
@@ -87,7 +81,7 @@ final class CommandRunnerTests {
 
   @Test(arguments: ["first", ""])
   func reusingIDForDifferentCommandThrowsAndKeepsSavedOutcome(text: String) async throws {
-    let database = try openDatabase()
+    let database = try notesDatabase.open()
     let runner = try CommandRunner(
       eventLog: EventLog(database: database, types: [NoteAdded.self]),
       handlers: [AddNoteHandler(), CountNotesHandler(onHandle: { [handled] in handled.increment() })]
@@ -150,7 +144,7 @@ final class CommandRunnerTests {
 
   @Test
   func workAfterCommitSeesCommittedChanges() async throws {
-    let database = try openDatabase()
+    let database = try notesDatabase.open()
     let seen = Mutex<Contents?>(nil)
     let handler = AddNoteHandler(onCommit: { _ in
       let contents = try? Contents(database)
@@ -167,7 +161,7 @@ final class CommandRunnerTests {
   func cancellingCallerStopsNeitherCommandNorWorkAfterCommit() async throws {
     let (started, start) = AsyncStream<Void>.makeStream()
     let resume = DispatchSemaphore(value: 0)
-    let database = try openDatabase()
+    let database = try notesDatabase.open()
     let workIsCancelled = Mutex<Bool?>(nil)
     let handler = AddNoteHandler(
       onHandle: { _ in
@@ -189,7 +183,7 @@ final class CommandRunnerTests {
 
   @Test
   func reservedNamesAreRefused() throws {
-    let database = try openDatabase()
+    let database = try notesDatabase.open()
     let eventLog = try EventLog(database: database, types: [])
     #expect(throws: CommandRunnerSetupError.reservedName("startSession")) {
       try CommandRunner(eventLog: eventLog, handlers: [ReservedNameHandler<StartSession>()])
@@ -220,7 +214,7 @@ final class CommandRunnerTests {
   ) async throws -> Result {
     var handler = handler ?? AddNoteHandler(onHandle: { [handled] _ in handled.increment() })
     handler.onCommit = { [committed] _ in committed.increment() }
-    let database = try openDatabase()
+    let database = try notesDatabase.open()
     let result = try await body(database, makeRunner(database, handler))
     try database.close()
     return result
@@ -234,39 +228,13 @@ final class CommandRunnerTests {
     }
   }
 
-  private func openDatabase() throws -> DaemonDatabase {
-    try DaemonDatabase(file: DatabaseFile(url: folder.appending(path: "daemon.sqlite")), migrator: .notes)
-  }
-
   private func makeRunner(_ database: DaemonDatabase, _ handler: AddNoteHandler) throws -> CommandRunner {
     try CommandRunner(eventLog: EventLog(database: database, types: [NoteAdded.self]), handlers: [handler])
-  }
-
-  private func expectEmpty(_ database: DaemonDatabase) throws {
-    expectNoDifference(try Contents(database), Contents())
   }
 
   private func sortedJSON(_ text: String) throws -> String {
     let object = try JSONSerialization.jsonObject(with: Data(text.utf8))
     return String(decoding: try JSONSerialization.data(withJSONObject: object, options: .sortedKeys), as: UTF8.self)
-  }
-}
-
-private struct Contents: Equatable {
-  var events: [EventRecord] = []
-  var notes: [Note] = []
-  var commands: [CommandRecord] = []
-}
-
-extension Contents {
-  init(_ database: DaemonDatabase) throws {
-    self = try database.writer.read { db in
-      Contents(
-        events: try EventRecord.order(by: \.sequence).fetchAll(db),
-        notes: try Note.order(by: \.id).fetchAll(db),
-        commands: try CommandRecord.order(by: \.commandID).fetchAll(db)
-      )
-    }
   }
 }
 

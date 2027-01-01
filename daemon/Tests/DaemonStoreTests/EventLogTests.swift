@@ -7,15 +7,9 @@ import Testing
 
 @testable import DaemonStore
 
-private let now = Date(timeIntervalSince1970: 1_234_567_890)
-
 @Suite(.dependency(\.date.now, now))
-final class EventLogTests {
-  private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-
-  deinit {
-    try? FileManager.default.removeItem(at: folder)
-  }
+struct EventLogTests {
+  private let notesDatabase = NotesDatabase()
 
   @Test
   func savesAndAppliesEventsInOrder() async throws {
@@ -27,12 +21,13 @@ final class EventLogTests {
         return try Note.select(\.text).fetchOne(transaction.db)
       }
       #expect(text == "second")
-      let events = try events(in: database)
+      let contents = try Contents(database)
+      let events = contents.events
       expectNoDifference(events.map(\.sequence), [1, 2, 3])
       expectNoDifference(events.map(\.name), ["note.added", "note.added", "note.removed"])
       expectNoDifference(events.map(\.createdAt), [now, now, now])
       #expect(try JSONDecoder().decode(NoteAdded.self, from: Data(events[1].payload.utf8)).text == "second")
-      expectNoDifference(try notes(in: database), [Note(id: 2, text: "second")])
+      expectNoDifference(contents.notes, [Note(id: 2, text: "second")])
     }
   }
 
@@ -69,12 +64,12 @@ final class EventLogTests {
         try transaction.append(NoteAdded(id: 1, text: "first"))
         try transaction.append(NoteAdded(id: 2, text: "second"))
       }
-      return try events(in: database)
+      return try Contents(database)
     }
     try await withLog { database, log in
-      expectNoDifference(try events(in: database), before)
+      expectNoDifference(try Contents(database), before)
       try await log.write { try $0.append(NoteRemoved(id: 1)) }
-      expectNoDifference(try events(in: database).map(\.sequence), [1, 2, 3])
+      expectNoDifference(try Contents(database).events.map(\.sequence), [1, 2, 3])
     }
   }
 
@@ -88,10 +83,11 @@ final class EventLogTests {
       try await database.writer.write { try EventRecord.delete().execute($0) }
     }
     try await withLog { database, log in
-      #expect(try events(in: database).isEmpty)
-      #expect(try notes(in: database).count == 2)
+      let contents = try Contents(database)
+      #expect(contents.events.isEmpty)
+      #expect(contents.notes.count == 2)
       try await log.write { try $0.append(NoteRemoved(id: 1)) }
-      expectNoDifference(try events(in: database).map(\.sequence), [3])
+      expectNoDifference(try Contents(database).events.map(\.sequence), [3])
     }
   }
 
@@ -114,7 +110,7 @@ final class EventLogTests {
       try expectEmpty(database)
 
       try await log.write { try $0.append(NoteAdded(id: 1, text: largest)) }
-      #expect(try events(in: database).map(\.payload.utf8.count) == [65_536])
+      #expect(try Contents(database).events.map(\.payload.utf8.count) == [65_536])
     }
   }
 
@@ -137,23 +133,9 @@ final class EventLogTests {
   }
 
   private func withLog<Result>(_ body: (DaemonDatabase, EventLog) async throws -> Result) async throws -> Result {
-    let file = DatabaseFile(url: folder.appending(path: "daemon.sqlite"))
-    let database = try DaemonDatabase(file: file, migrator: .notes)
+    let database = try notesDatabase.open()
     let result = try await body(database, EventLog(database: database, types: [NoteAdded.self, NoteRemoved.self]))
     try database.close()
     return result
-  }
-
-  private func events(in database: DaemonDatabase) throws -> [EventRecord] {
-    try database.writer.read { try EventRecord.order(by: \.sequence).fetchAll($0) }
-  }
-
-  private func notes(in database: DaemonDatabase) throws -> [Note] {
-    try database.writer.read { try Note.order(by: \.id).fetchAll($0) }
-  }
-
-  private func expectEmpty(_ database: DaemonDatabase) throws {
-    #expect(try events(in: database).isEmpty)
-    #expect(try notes(in: database).isEmpty)
   }
 }
