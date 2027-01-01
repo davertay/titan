@@ -85,6 +85,26 @@ final class CommandRunnerTests {
     #expect(committed.count == 0)
   }
 
+  @Test(arguments: ["first", ""])
+  func reusingIDForDifferentCommandThrowsAndKeepsSavedOutcome(text: String) async throws {
+    let database = try openDatabase()
+    let runner = try CommandRunner(
+      eventLog: EventLog(database: database, types: [NoteAdded.self]),
+      handlers: [AddNoteHandler(), CountNotesHandler(onHandle: { [handled] in handled.increment() })]
+    )
+    let first = await outcome { try await runner.run(AddNote(text: text), id: "a") }
+    let before = try Contents(database)
+    #expect(before.commands.count == 1)
+
+    await #expect(throws: CommandRunnerError.reusedID("a", savedCommand: "note.add")) {
+      try await runner.run(CountNotes(), id: "a")
+    }
+    #expect(handled.count == 0)
+    expectNoDifference(try Contents(database), before)
+    #expect(await outcome { try await runner.run(AddNote(text: text), id: "a") } == first)
+    try database.close()
+  }
+
   @Test
   func breakageSavesNothingAndRetryRuns() async throws {
     let handler = AddNoteHandler(onHandle: { [handled] _ in
@@ -206,6 +226,14 @@ final class CommandRunnerTests {
     return result
   }
 
+  private func outcome(of run: () async throws -> AddNote.Result) async -> Result<AddNote.Result, CommandRefusal>? {
+    do {
+      return .success(try await run())
+    } catch {
+      return (error as? CommandRefusal).map { .failure($0) }
+    }
+  }
+
   private func openDatabase() throws -> DaemonDatabase {
     try DaemonDatabase(file: DatabaseFile(url: folder.appending(path: "daemon.sqlite")), migrator: .notes)
   }
@@ -239,6 +267,20 @@ extension Contents {
         commands: try CommandRecord.order(by: \.commandID).fetchAll(db)
       )
     }
+  }
+}
+
+private struct CountNotes: DaemonCommand {
+  typealias Result = Int
+  static let name = "note.count"
+}
+
+private struct CountNotesHandler: CommandHandler {
+  var onHandle: @Sendable () -> Void
+
+  func handle(_ command: CountNotes, in transaction: EventTransaction) throws -> Int {
+    onHandle()
+    return try Note.all.fetchCount(transaction.db)
   }
 }
 

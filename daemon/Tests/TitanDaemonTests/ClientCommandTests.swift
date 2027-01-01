@@ -62,6 +62,25 @@ final class ClientCommandTests {
   }
 
   @Test
+  func reusingIDForDifferentCommandIsInvalid() async throws {
+    let (first, reused, retried) = try await withSayingDaemon { port in
+      try await withClient(port) { client in
+        (
+          try await client.send(Say(text: "hi"), id: "c1"),
+          try await client.exchange(#"{"type":"command","id":"c1","command":{"type":"test.listen","content":{}}}"#),
+          try await client.send(Say(text: "hi"), id: "c1")
+        )
+      }
+    }
+    #expect(
+      reused
+        == #"{"code":"invalid","id":"c1","message":"The command ID \"c1\" was already used for the command \"test.say\". Send this command with a new ID.","type":"error"}"#
+    )
+    #expect(retried == first)
+    expectNoDifference(try savedRecords().commands.map(\.command), ["test.say"])
+  }
+
+  @Test
   func refusalReachesClient() async throws {
     let reply = try await withSayingDaemon { port in
       try await withClient(port) { try await $0.send(Say(text: "", refuses: true), id: "c1") }
@@ -151,7 +170,7 @@ final class ClientCommandTests {
     logger: Logger = noOpLogger,
     _ body: (Int) async throws -> Result
   ) async throws -> Result {
-    try await withDaemon(databaseFile: file, eventTypes: [Said.self], commandHandlers: [handler], logger: logger, body)
+    try await withDaemon(databaseFile: file, eventTypes: [Said.self], commandHandlers: [handler, ListenHandler()], logger: logger, body)
   }
 
   private func withClient<Result>(_ port: Int, _ body: (URLSessionWebSocketTask) async throws -> Result) async throws -> Result {
@@ -216,6 +235,15 @@ private struct SayHandler: CommandHandler {
     if command.refuses == true { throw CommandRefusal(code: ErrorCode(rawValue: "tooLoud"), message: "Not so loud.") }
     return Say.Result(runs: count)
   }
+}
+
+private struct Listen: DaemonCommand {
+  typealias Result = String
+  static let name = "test.listen"
+}
+
+private struct ListenHandler: CommandHandler {
+  func handle(_ command: Listen, in transaction: EventTransaction) throws -> String { "silence" }
 }
 
 private final class RunCounter: Sendable {

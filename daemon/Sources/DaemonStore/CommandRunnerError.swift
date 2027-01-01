@@ -3,6 +3,7 @@ import Foundation
 public enum CommandRunnerError: Error, Hashable, LocalizedError {
   case duplicateName(String)
   case reservedName(String)
+  case reusedID(String, savedCommand: String)
   case unknownCommand(String)
   case unlistedType(String)
   case unreadableCommand(String)
@@ -13,6 +14,8 @@ public enum CommandRunnerError: Error, Hashable, LocalizedError {
       "More than one command handler is for a command named \(name)."
     case .reservedName(let name):
       "A command handler is for a command named \(name), which is a name the client protocol reserves."
+    case .reusedID(let id, let savedCommand):
+      "The command ID \"\(id)\" was already used for the command \"\(savedCommand)\". Send this command with a new ID."
     case .unknownCommand(let name):
       "This daemon doesn't know the command \"\(name)\"."
     case .unlistedType(let type):

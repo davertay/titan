@@ -85,7 +85,7 @@ public struct ErrorCode: RawRepresentable, Codable, Hashable, Sendable {
 
   /// The daemon doesn't know this type of request.
   public static let unsupported = Self(rawValue: "unsupported")
-  /// The request isn't a well-formed message.
+  /// The request isn't a well-formed message, or reuses the ID of a different command.
   public static let invalid = Self(rawValue: "invalid")
   /// No session with this ID is running. It may have ended.
   public static let unknownSession = Self(rawValue: "unknownSession")

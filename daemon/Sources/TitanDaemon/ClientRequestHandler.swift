@@ -66,7 +66,7 @@ struct ClientRequestHandler: Sendable {
     } catch let error as CommandRunnerError {
       switch error {
       case .unknownCommand: return .error(.init(id: id, code: .unsupported, message: error.localizedDescription))
-      case .unreadableCommand: return .error(.init(id: id, code: .invalid, message: error.localizedDescription))
+      case .reusedID, .unreadableCommand: return .error(.init(id: id, code: .invalid, message: error.localizedDescription))
       case .duplicateName, .reservedName, .unlistedType: return failure(of: command, id: id, error: error)
       }
     } catch {
