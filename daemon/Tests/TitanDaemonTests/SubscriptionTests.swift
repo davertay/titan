@@ -197,11 +197,8 @@ final class SubscriptionTests {
       }
   }
 
-  /// Runs until the suite's time limit if the count never matches.
   private func waitForListeners(_ count: Int, in database: DaemonDatabase) async throws {
-    while database.logGrowth.listenerCount != count {
-      try await Task.sleep(for: .milliseconds(5))
-    }
+    try await poll { database.logGrowth.listenerCount == count }
   }
 }
 

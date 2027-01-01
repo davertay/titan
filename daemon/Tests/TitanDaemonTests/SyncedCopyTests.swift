@@ -142,7 +142,7 @@ final class SyncedCopyTests {
     try FileManager.default.moveItem(at: backup, to: daemonFolder)
     try await withJournalDaemon { port, database in
       let syncing = try await startSyncing(copy, port: port)
-      while try await copy.position?.sequence != 3 { try await Task.sleep(for: .milliseconds(1)) }
+      try await poll { try await copy.position?.sequence == 3 }
       try expectSameTables(copy, database)
       try await stop(syncing)
     }
@@ -171,7 +171,9 @@ final class SyncedCopyTests {
     let port = try LockIsolated(freePort())
     let clock = TestClock()
     let copy = try openCopy()
-    let client = makeClient(copy, clock: clock) { ConnectionSettings(port: port.value, token: testToken) }
+    let client = makeSyncClient(copy, clock: clock) {
+      try await DaemonClient(settings: ConnectionSettings(port: port.value, token: testToken))
+    }
     try await waitForState(of: client) { $0.connection.reason == .connection(.unreachable(port: port.value)) }
 
     try await withJournalDaemon { daemonPort, database in
@@ -192,7 +194,7 @@ final class SyncedCopyTests {
 
       #expect(database.logGrowth.listenerCount == 1)
       await client.stop()
-      while database.logGrowth.listenerCount > 0 { try await Task.sleep(for: .milliseconds(1)) }
+      try await poll { database.logGrowth.listenerCount == 0 }
     }
   }
 
@@ -201,7 +203,9 @@ final class SyncedCopyTests {
     try await withJournalDaemon { port, _ in
       let token = LockIsolated(ClientToken(rawValue: "wrong-token")!)
       let clock = TestClock()
-      let client = try makeClient(openCopy(), clock: clock) { ConnectionSettings(port: port, token: token.value) }
+      let client = try makeSyncClient(openCopy(), clock: clock) {
+        try await DaemonClient(settings: ConnectionSettings(port: port, token: token.value))
+      }
       try await waitForState(of: client) { $0.connection.reason == .connection(.tokenRefused) }
       token.setValue(testToken)
       try await waitUntilConnected(client, advancing: clock)
@@ -229,7 +233,7 @@ final class SyncedCopyTests {
       expectNoDifference(oldClient.state, SyncState(connection: .connected, unappliedEvent: unapplied))
       #expect(try await oldCopy.position?.sequence == 5)
       expectNoDifference(try entries(in: oldCopy.database), expectedEntries(upTo: 5))
-      while database.logGrowth.listenerCount > 0 { try await Task.sleep(for: .milliseconds(1)) }
+      try await poll { database.logGrowth.listenerCount == 0 }
       #expect(try await connections.value[0].status().clients == 1)
       await oldClient.stop()
 
@@ -243,30 +247,9 @@ final class SyncedCopyTests {
     }
   }
 
-  private func makeClient(
-    _ copy: SyncedCopy,
-    clock: TestClock<Duration>,
-    settings: @escaping @Sendable () -> ConnectionSettings
-  ) -> SyncClient {
-    withDependencies {
-      $0.continuousClock = clock
-    } operation: {
-      SyncClient(copy: copy) { try await DaemonClient(settings: settings()) }
-    }
-  }
-
-  /// Runs until the suite's time limit if no state matches.
   private func waitForState(of client: SyncClient, where matches: (SyncState) -> Bool) async throws {
     for await state in client.states where matches(state) { return }
     Issue.record("The client stopped as \(client.state)")
-  }
-
-  /// Advances the clock until then, because a wait may start after any one advance.
-  private func waitUntilConnected(_ client: SyncClient, advancing clock: TestClock<Duration>) async throws {
-    while client.state.connection != .connected {
-      await clock.advance(by: .seconds(5))
-      try await Task.sleep(for: .milliseconds(1))
-    }
   }
 
   private func withJournalDaemon<Result: Sendable>(_ body: (Int, DaemonDatabase) async throws -> Result) async throws -> Result {
@@ -302,11 +285,10 @@ final class SyncedCopyTests {
       }
   }
 
-  /// Runs until the suite's time limit if the event never arrives.
   private func waitForEvent(_ sequence: Int, in copy: SyncedCopy, ofLogOtherThan oldLogID: String? = nil) async throws {
-    while true {
-      if let position = try await copy.position, position.logID != oldLogID, position.sequence >= sequence { return }
-      try await Task.sleep(for: .milliseconds(1))
+    try await poll {
+      guard let position = try await copy.position else { return false }
+      return position.logID != oldLogID && position.sequence >= sequence
     }
   }
 

@@ -51,7 +51,7 @@ final class CommandRetryTests {
   func commandRunsOnceWhenDaemonRestartsBeforeRetry() async throws {
     let client = try makeClient()
     let sending = try await withSayingDaemon {
-      try await waitUntilConnected(client)
+      try await waitUntilConnected(client, advancing: clock)
       let sending = Task { try await client.send(Say(text: "hi")) }
       try await waitForDroppedReply()
       return sending
@@ -64,7 +64,7 @@ final class CommandRetryTests {
   }
 
   private func expectFirstResult(of sending: Task<CommandAccepted<Say.Result>, any Error>, from client: SyncClient) async throws {
-    try await waitUntilConnected(client)
+    try await waitUntilConnected(client, advancing: clock)
     let first = try await sending.value
     expectNoDifference(first, CommandAccepted(result: Say.Result(runs: 1), lastEvent: 1))
     #expect(try await lastCopiedEvent(in: client) == 1)
@@ -88,27 +88,15 @@ final class CommandRetryTests {
 
   private func makeClient() throws -> SyncClient {
     let copy = try SyncedCopy(file: folder.appending(path: "copy.sqlite"), eventTypes: [Said.self]) { _ in }
-    return withDependencies {
-      $0.continuousClock = clock
-    } operation: {
-      SyncClient(copy: copy) { [port, replies] in
-        try await DaemonClient(settings: ConnectionSettings(port: port.value, token: testToken)) {
-          DroppingSocket(socket: try await URLSessionSocket.connect($0), replies: replies)
-        }
+    return makeSyncClient(copy, clock: clock) { [port, replies] in
+      try await DaemonClient(settings: ConnectionSettings(port: port.value, token: testToken)) {
+        DroppingSocket(socket: try await URLSessionSocket.connect($0), replies: replies)
       }
     }
   }
 
   private func waitForDroppedReply() async throws {
-    while !replies.hasDropped { try await Task.sleep(for: .milliseconds(1)) }
-  }
-
-  /// Advances the clock only as far as it takes.
-  private func waitUntilConnected(_ client: SyncClient) async throws {
-    while client.state.connection != .connected {
-      await clock.advance(by: .milliseconds(50))
-      try await Task.sleep(for: .milliseconds(1))
-    }
+    try await poll { replies.hasDropped }
   }
 }
 
