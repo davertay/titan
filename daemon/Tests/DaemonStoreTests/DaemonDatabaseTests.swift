@@ -1,6 +1,8 @@
+import CustomDump
 import Foundation
 import SQLiteData
 import Testing
+import WorkflowDatabase
 
 @testable import DaemonStore
 
@@ -36,6 +38,28 @@ final class DaemonDatabaseTests {
     try createNotes()
     let database = try DaemonDatabase(file: file, migrator: notesMigrator)
     #expect(try notes(in: database) == ["kept"])
+  }
+
+  @Test
+  func newDatabaseHasSharedTables() throws {
+    try expectSharedTables(in: DaemonDatabase(file: file))
+  }
+
+  @Test
+  func databaseFromBeforeSharedTablesGainsThemAndKeepsData() throws {
+    let event = EventRecord(sequence: 1, name: "note.added", payload: "{}", createdAt: now)
+    try file.createIfMissing()
+    let old = try DatabasePool(path: file.path)
+    try DatabaseMigrator.daemon.migrate(old, upTo: "Create 'commandResults' table")
+    try old.write { db in
+      #expect(try !db.tableExists("repos"))
+      try EventRecord.insert { event }.execute(db)
+    }
+    try old.close()
+
+    let database = try DaemonDatabase(file: file)
+    try expectSharedTables(in: database)
+    expectNoDifference(try database.writer.read { try EventRecord.fetchAll($0) }, [event])
   }
 
   @Test
@@ -86,6 +110,20 @@ final class DaemonDatabaseTests {
       return
     }
     #expect(error?.localizedDescription.contains(file.path) == true)
+  }
+
+  private func expectSharedTables(in database: DaemonDatabase, sourceLocation: SourceLocation = #_sourceLocation) throws {
+    var migrator = DatabaseMigrator()
+    migrator.registerSharedMigrations()
+    let shared = try DatabaseQueue()
+    try migrator.migrate(shared)
+    let expected = try shared.read(tableDefinitions)
+    #expect(!expected.isEmpty, sourceLocation: sourceLocation)
+    #expect(try database.writer.read(tableDefinitions).isSuperset(of: expected), sourceLocation: sourceLocation)
+  }
+
+  private func tableDefinitions(_ db: Database) throws -> Set<String> {
+    try Set(String.fetchAll(db, sql: "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL"))
   }
 
   private var notesMigrator: DatabaseMigrator {

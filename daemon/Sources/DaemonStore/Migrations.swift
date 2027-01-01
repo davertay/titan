@@ -1,4 +1,5 @@
 import SQLiteData
+import WorkflowDatabase
 
 extension DatabaseMigrator {
   /// Every migration of the daemon's database, oldest first. Never rename or remove one that has shipped.
@@ -6,6 +7,7 @@ extension DatabaseMigrator {
     var migrator = DatabaseMigrator()
     migrator.registerMigration("Create 'events' table", migrate: createTableEvents(_:))
     migrator.registerMigration("Create 'commandResults' table", migrate: createTableCommandResults(_:))
+    migrator.registerSharedMigrations()
     return migrator
   }
 }

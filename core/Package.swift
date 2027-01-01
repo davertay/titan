@@ -82,6 +82,7 @@ let package = Package(
     .target(
       name: "WorkflowDatabase",
       dependencies: [
+        "DaemonEvents",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]
