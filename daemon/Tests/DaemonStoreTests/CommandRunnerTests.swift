@@ -191,10 +191,10 @@ final class CommandRunnerTests {
   func reservedNamesAreRefused() throws {
     let database = try openDatabase()
     let eventLog = try EventLog(database: database, types: [])
-    #expect(throws: CommandRunnerError.reservedName("startSession")) {
+    #expect(throws: CommandRunnerSetupError.reservedName("startSession")) {
       try CommandRunner(eventLog: eventLog, handlers: [ReservedNameHandler<StartSession>()])
     }
-    #expect(throws: CommandRunnerError.reservedName("sendPrompt")) {
+    #expect(throws: CommandRunnerSetupError.reservedName("sendPrompt")) {
       try CommandRunner(eventLog: eventLog, handlers: [ReservedNameHandler<SendPrompt>()])
     }
     try database.close()

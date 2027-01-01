@@ -18,7 +18,7 @@ struct DuplicateNameTests {
 
   @Test
   func twoCommandsStopDaemon() throws {
-    let error = #expect(throws: CommandRunnerError.self) {
+    let error = #expect(throws: CommandRunnerSetupError.self) {
       try makeDaemon(commandHandlers: [Handler<FirstCommand>(), Handler<SecondCommand>()])
     }
     #expect(error == .duplicateName("test.same"))

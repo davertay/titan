@@ -12,7 +12,7 @@ public struct CommandRunner: Sendable {
   private let handlers: [String: any CommandHandler]
 
   /// - Parameter handlers: One for every type of command that can run. Throws if two commands have the same name, or one has a reserved name.
-  public init(eventLog: EventLog, handlers: [any CommandHandler]) throws(CommandRunnerError) {
+  public init(eventLog: EventLog, handlers: [any CommandHandler]) throws(CommandRunnerSetupError) {
     var handlersByName: [String: any CommandHandler] = [:]
     for handler in handlers {
       let name = handler.commandType.name
