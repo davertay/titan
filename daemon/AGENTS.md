@@ -13,22 +13,11 @@ swift run titanctl prompt "hi"     # Add --session <id> to continue a session
 
 `TITAN_HOST_EXECUTABLE` is the path of the compiled host. Without it, `titand` looks for `harness-host` next to its own binary. If there is no usable host, it logs a warning and refuses to start sessions, but still runs.
 
-`titand` keeps its state in a SQLite database, `~/Library/Application Support/Titan/daemon.sqlite`. `TITAN_DATABASE` sets a different path. Only one daemon can use a file at a time, so to run a development daemon beside the real one, set both `TITAN_DATABASE` and `TITAN_PORT`. If `titand` can't use the file, it refuses to start and leaves the file as it is.
+`TITAN_DATABASE` is the path of the SQLite database, default `~/Library/Application Support/Titan/daemon.sqlite`. Only one daemon can use a file at a time, so to run a development daemon beside the real one, set both `TITAN_DATABASE` and `TITAN_PORT`.
 
-The database code is in `DaemonStore`, which must not import Hummingbird. In tests, pass a `DaemonDatabase` in a temporary folder, or set `TITAN_DATABASE` or `CFFIXED_USER_HOME` for a child process.
+Tests must never open the real database: pass a `DaemonDatabase` in a temporary folder, or set `TITAN_DATABASE` or `CFFIXED_USER_HOME` for a child process.
 
-A feature changes state by appending events with `EventLog`. Each is a `DaemonEvent`, a protocol in `core/`'s `DaemonEvents`, and is listed in `Daemon.eventTypes`. The tables are the durable state. Never read old events to work out the current state, because they get deleted.
-
-A client's request to change state is a `DaemonCommand`, also in `DaemonEvents`. Its `CommandHandler` is listed in `Daemon.commandHandlers`. `CommandRunner` runs it, and its doc comment has the rules for retries. Handlers run inside the transaction, so start slow work with `afterCommit`. `startSession` and `sendPrompt` don't use this yet.
-
-A client sends a feature's command with its name as the `type` and its JSON as the `content`, and gets the result back in `commandAccepted`:
-
-```json
-{"type":"command","id":"c1","command":{"type":"note.add","content":{"text":"hi"}}}
-{"type":"reply","id":"c1","result":{"type":"commandAccepted","content":{"id":1}}}
-```
-
-A refusal reaches the client with its own code and message, so never put internal details in one. Any other error is logged, and the client gets only `commandFailed`.
+`DaemonStore` must not import Hummingbird.
 
 Hosts get the daemon's environment without any `TITAN_` variable, plus their own `TITAN_HOST_TOKEN`.
 
