@@ -25,7 +25,3 @@ final class FileLock: Sendable {
     flock(descriptor, LOCK_UN)
   }
 }
-
-func currentPOSIXError() -> POSIXError {
-  POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-}

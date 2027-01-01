@@ -1,4 +1,5 @@
 import ClientProtocol
+import DaemonStore
 import Foundation
 
 extension ClientTokenFile {
@@ -34,8 +35,4 @@ extension ClientTokenFile {
     // Unlike a rename, a link never replaces an existing file.
     guard link(draft, path) == 0 || errno == EEXIST else { throw currentPOSIXError() }
   }
-}
-
-private func currentPOSIXError() -> POSIXError {
-  POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
 }
