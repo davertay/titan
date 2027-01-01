@@ -165,6 +165,34 @@ describe("changing connections", () => {
   });
 });
 
+describe("unacknowledged events", () => {
+  test("are kept until acknowledged, whether or not a connection is attached", async () => {
+    await handle("c1", start);
+    expect(session.unacknowledged).toEqual([
+      { type: "event", seq: 1, commandId: "c1", event: sessionStarted },
+    ]);
+    const unattached = new Session("s2", driver);
+    await unattached.handle({ type: "command", id: "c1", command: start });
+    expect(unattached.unacknowledged).toEqual(session.unacknowledged);
+
+    session.acknowledge(1);
+    expect(session.unacknowledged).toEqual([]);
+  });
+
+  test("an acknowledgement covers every earlier event, and repeating it changes nothing", async () => {
+    await handle("c1", start);
+    await handle("c2", prompt);
+    await handle("c3", prompt);
+    for (const seq of [3, 3, 1]) {
+      session.acknowledge(seq);
+      expect(session.unacknowledged).toEqual([
+        { type: "event", seq: 4, commandId: "c3", event: delta("hi") },
+        { type: "event", seq: 5, commandId: "c3", event: turnEnd },
+      ]);
+    }
+  });
+});
+
 describe("driver failures", () => {
   test("a failed startSession can be tried again", async () => {
     driver.startSession = async () => {

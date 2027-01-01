@@ -76,6 +76,10 @@ export class StubDaemon {
     this.sendRaw(JSON.stringify(encodeDaemonMessage({ type: "command", id, command })));
   }
 
+  acknowledge(seq: number): void {
+    this.sendRaw(JSON.stringify(encodeDaemonMessage({ type: "acknowledgement", seq })));
+  }
+
   /** Sends a command and returns every message up to and including its final event. */
   async run(id: string, command: HostCommand): Promise<HostMessage[]> {
     this.send(id, command);

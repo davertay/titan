@@ -14,6 +14,7 @@ export const unsupportedVersionCloseCode = 4001;
 /** A message from the daemon to the host. */
 export type DaemonMessage =
   | DaemonMessageCommand
+  | DaemonMessageAcknowledgement
   /** A `type` this version of the schema doesn't know, kept as its original JSON. */
   | { type: "unknown"; raw: JSONValue };
 
@@ -25,6 +26,12 @@ export type DaemonMessageCommand = {
   command: HostCommand;
 };
 
+/** Every event up to and including this `seq` is saved, so the host can forget them. */
+export type DaemonMessageAcknowledgement = {
+  type: "acknowledgement";
+  seq: number;
+};
+
 export function decodeDaemonMessage(json: JSONValue, path = ""): DaemonMessage {
   const object = coding.object(json, path);
   switch (coding.required(object, "type", coding.string, path)) {
@@ -33,6 +40,11 @@ export function decodeDaemonMessage(json: JSONValue, path = ""): DaemonMessage {
         type: "command",
         id: coding.required(object, "id", coding.string, path),
         command: coding.required(object, "command", decodeHostCommand, path),
+      };
+    case "acknowledgement":
+      return {
+        type: "acknowledgement",
+        seq: coding.required(object, "seq", coding.integer, path),
       };
     default:
       return { type: "unknown", raw: json };
@@ -46,6 +58,11 @@ export function encodeDaemonMessage(value: DaemonMessage): JSONValue {
         type: "command",
         id: value.id,
         command: encodeHostCommand(value.command),
+      };
+    case "acknowledgement":
+      return {
+        type: "acknowledgement",
+        seq: value.seq,
       };
     case "unknown":
       return value.raw;

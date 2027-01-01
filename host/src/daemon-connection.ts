@@ -117,6 +117,9 @@ export class DaemonConnection {
         // A rejection is a bug in the host, so it is left to the process's crash handler.
         void this.#session.handle(message);
         break;
+      case "acknowledgement":
+        this.#session.acknowledge(message.seq);
+        break;
       case "unknown":
         this.#report(`ignored a message of unknown type "${typeName(message.raw)}"`);
         break;

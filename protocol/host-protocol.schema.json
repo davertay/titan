@@ -25,6 +25,15 @@
             "command": { "$ref": "#/$defs/HostCommand" }
           },
           "required": ["type", "id", "command"]
+        },
+        {
+          "description": "Every event up to and including this `seq` is saved, so the host can forget them.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "acknowledgement" },
+            "seq": { "type": "integer" }
+          },
+          "required": ["type", "seq"]
         }
       ]
     },

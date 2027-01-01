@@ -37,6 +37,7 @@ There is one union per direction, tagged by `type`: `DaemonMessage` (daemon to h
 {"type":"command","id":"c2","command":{"type":"sendPrompt","text":"hi"}}
 {"type":"event","seq":2,"commandId":"c2","event":{"type":"textDelta","text":"hi"}}
 {"type":"event","seq":3,"commandId":"c2","event":{"type":"turnEnd","reason":"completed"}}
+{"type":"acknowledgement","seq":3}
 {"type":"diagnostic","severity":"error","message":"…","file":"src/session.ts","line":42}
 ```
 
@@ -58,11 +59,18 @@ There is one union per direction, tagged by `type`: `DaemonMessage` (daemon to h
 | `startSession` | `sessionStarted` |
 | `sendPrompt` | `turnEnd` |
 
+### Acknowledgements
+
+- An `acknowledgement` means that the daemon has saved every event up to and including its `seq`. The daemon never sends one before the commit.
+- The daemon saves events in batches and acknowledges only the last `seq` of each batch. Text still reaches clients without waiting for a batch.
+- The host keeps every event in memory, with no size limit, until it is acknowledged.
+- The daemon ignores an event whose `seq` it already has, and ends the session if a `seq` is skipped.
+
 ### Diagnostics
 
 - A `diagnostic` reports a programming error in the host, or a state it can't continue from. The host can send one at any time after `register`.
 - It has no `commandId`, because it may belong to no command, and it never affects the command in progress.
-- It has no `seq`. Delivery is best effort, and the host's stderr is the backup.
+- It has no `seq`, and is never saved or acknowledged. Delivery is best effort, and the host's stderr is the backup.
 - The host leaves out `file` and `line` when it doesn't know them.
 - The host cuts a long `message` short, because the daemon drops a connection that sends a message over 64 KB.
 

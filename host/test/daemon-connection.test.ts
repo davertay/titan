@@ -91,6 +91,18 @@ test("a session outlives its connection and continues on a new one", async () =>
   ]);
 });
 
+test("discards the events the daemon acknowledges, and keeps the rest", async () => {
+  await daemon.next();
+  await flush();
+  await daemon.run("c2", { type: "sendPrompt", text: "hi" });
+  expect(session.unacknowledged.map(({ seq }) => seq)).toEqual([1, 2, 3]);
+
+  daemon.acknowledge(2);
+  await daemon.run("c3", { type: "sendPrompt", text: "" });
+  expect(session.unacknowledged.map(({ seq }) => seq)).toEqual([3, 4]);
+  expect(problems).toEqual([]);
+});
+
 test("a driver failure is an error event, and the session stays usable", async () => {
   await daemon.next();
   await flush();

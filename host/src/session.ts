@@ -1,6 +1,12 @@
 import { describeError } from "./describe-error.ts";
 import type { Driver } from "./driver.ts";
-import type { DaemonMessageCommand, ErrorCode, HostEvent, HostMessage } from "./generated/host-protocol.ts";
+import type {
+  DaemonMessageCommand,
+  ErrorCode,
+  HostEvent,
+  HostMessage,
+  HostMessageEvent,
+} from "./generated/host-protocol.ts";
 import { typeName } from "./json-coding.ts";
 
 type State = "notStarted" | "starting" | "idle" | "runningTurn";
@@ -24,7 +30,7 @@ export type Send = (message: HostMessage) => void;
 
 /**
  * Carries out the daemon's commands with a driver, and reports each one as numbered events. It needs no connection to
- * exist or to carry on with a turn, but events are lost while none is attached.
+ * exist or to carry on with a turn. It keeps each event until the daemon acknowledges it, but doesn't resend any yet.
  */
 export class Session {
   readonly id: string;
@@ -32,10 +38,21 @@ export class Session {
   #send: Send | undefined;
   #state: State = "notStarted";
   #lastSeq = 0;
+  #unacknowledged: HostMessageEvent[] = [];
 
   constructor(id: string, driver: Driver) {
     this.id = id;
     this.#driver = driver;
+  }
+
+  /** Every event the daemon hasn't said it saved, oldest first. */
+  get unacknowledged(): readonly HostMessageEvent[] {
+    return this.#unacknowledged;
+  }
+
+  /** Discards every event up to and including this `seq`. */
+  acknowledge(seq: number): void {
+    this.#unacknowledged = this.#unacknowledged.filter((event) => event.seq > seq);
   }
 
   /** Sends events to this connection from now on, instead of to any earlier one. */
@@ -92,6 +109,8 @@ export class Session {
 
   #emit(commandId: string, event: HostEvent): void {
     this.#lastSeq += 1;
-    this.#send?.({ type: "event", seq: this.#lastSeq, commandId, event });
+    const message: HostMessageEvent = { type: "event", seq: this.#lastSeq, commandId, event };
+    this.#unacknowledged.push(message);
+    this.#send?.(message);
   }
 }
