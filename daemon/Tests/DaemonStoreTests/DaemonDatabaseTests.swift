@@ -34,10 +34,10 @@ final class DaemonDatabaseTests {
   @Test
   func flushesEachCommitToDisk() throws {
     let database = try DaemonDatabase(file: file)
-    try database.writer.writeWithoutTransaction { db in
-      #expect(try Int.fetchOne(db, sql: "PRAGMA synchronous") == 2)
-      #expect(try Int.fetchOne(db, sql: "PRAGMA fullfsync") == 1)
-    }
+    let synchronous = try database.writer.writeWithoutTransaction { try Int.fetchOne($0, sql: "PRAGMA synchronous") }
+    let fullfsync = try database.writer.writeWithoutTransaction { try Int.fetchOne($0, sql: "PRAGMA fullfsync") }
+    #expect(synchronous == 2)
+    #expect(fullfsync == 1)
   }
 
   @Test
