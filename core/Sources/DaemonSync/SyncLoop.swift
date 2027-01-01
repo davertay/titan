@@ -5,12 +5,10 @@ import os
 
 /// Connects and syncs, again and again, until its task is cancelled. After an event that can't be applied, it only connects.
 struct SyncLoop: Sendable {
-  static let shortestWait = Duration.milliseconds(250)
-  static let longestWait = Duration.seconds(5)
-
   let copy: SyncedCopy
   let state: ObservedValue<SyncState>
-  /// Has a value whenever the state is connected.
+  /// Set before the state becomes connected, and cleared before it becomes disconnected. While a connection closes, this is
+  /// already `nil` but the state can still be connected.
   let connection: ObservedValue<OpenConnection?>
   /// The sequence number of the copy's last event. Up to date whenever there is a connection, and finished once syncing has stopped.
   let lastCopiedEvent: ObservedValue<Int>
@@ -19,28 +17,27 @@ struct SyncLoop: Sendable {
   let date: DateGenerator
 
   func run() async {
-    var wait = Self.shortestWait
-    var stuckAfter: Int?
+    var wait = ReconnectWait()
     while !Task.isCancelled {
       do {
         try await useOneConnection()
       } catch {
         guard !Task.isCancelled else { break }
-        if state.value.connection == .connected {
-          // If the daemon keeps leaving out the same event, connecting to it again doesn't count as a success.
-          let lastEvent = error is SyncedCopyError ? (try? await copy.position)?.sequence ?? 0 : nil
-          if lastEvent == nil || lastEvent != stuckAfter { wait = Self.shortestWait }
-          stuckAfter = lastEvent
-        }
+        if state.value.connection == .connected { await wait.connectionEnded(connectionEnd(for: error)) }
         disconnected(DisconnectionReason(error))
-        try? await clock.sleep(for: wait)
-        wait = min(wait * 2, Self.longestWait)
+        try? await clock.sleep(for: wait.next())
       }
     }
     disconnected(.stopped)
     state.finish()
     connection.finish()
     lastCopiedEvent.finish()
+  }
+
+  private func connectionEnd(for error: any Error) async -> ReconnectWait.ConnectionEnd {
+    guard error is SyncedCopyError else { return .dropped }
+    let position = try? await copy.position
+    return .stuck(after: position?.sequence ?? 0)
   }
 
   /// Returns only by throwing.
