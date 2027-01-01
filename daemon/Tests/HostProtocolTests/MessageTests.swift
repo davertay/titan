@@ -1,6 +1,7 @@
 import CustomDump
 import Foundation
 import HostProtocol
+import JSONCoding
 import Testing
 
 @Suite

@@ -22,21 +22,29 @@ let package = Package(
     .package(url: "https://github.com/swift-server/swift-service-lifecycle.git", exact: "2.13.0"),
   ],
   targets: [
-    .target(name: "HostProtocol"),
+    .target(
+      name: "HostProtocol",
+      dependencies: [
+        .product(name: "JSONCoding", package: "core")
+      ]
+    ),
     .testTarget(
       name: "HostProtocolTests",
       dependencies: [
         "HostProtocol",
         .product(name: "CustomDump", package: "swift-custom-dump"),
+        .product(name: "JSONCoding", package: "core"),
       ]
     ),
 
     .target(
       name: "DaemonStore",
       dependencies: [
+        .product(name: "ClientProtocol", package: "core"),
         .product(name: "DaemonEvents", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "IssueReporting", package: "xctest-dynamic-overlay"),
+        .product(name: "JSONCoding", package: "core"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),
@@ -48,6 +56,7 @@ let package = Package(
         .product(name: "CustomDump", package: "swift-custom-dump"),
         .product(name: "DaemonEvents", package: "core"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "JSONCoding", package: "core"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),
@@ -98,9 +107,11 @@ let package = Package(
         "TitanDaemon",
         "titanctl",
         "titand",
+        .product(name: "ClientProtocol", package: "core"),
         .product(name: "CustomDump", package: "swift-custom-dump"),
         .product(name: "DaemonEvents", package: "core"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "JSONCoding", package: "core"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),

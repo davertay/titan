@@ -10,6 +10,7 @@ let package = Package(
     .library(name: "Core", targets: ["Core"]),
     .library(name: "DaemonClient", targets: ["DaemonClient"]),
     .library(name: "DaemonEvents", targets: ["DaemonEvents"]),
+    .library(name: "JSONCoding", targets: ["JSONCoding"]),
     .library(name: "WorkflowDatabase", targets: ["WorkflowDatabase"]),
   ],
   dependencies: [
@@ -18,11 +19,15 @@ let package = Package(
     .package(url: "https://github.com/pointfreeco/swift-custom-dump.git", exact: "1.5.0"),
   ],
   targets: [
-    .target(name: "ClientProtocol"),
+    .target(
+      name: "ClientProtocol",
+      dependencies: ["JSONCoding"]
+    ),
     .testTarget(
       name: "ClientProtocolTests",
       dependencies: [
         "ClientProtocol",
+        "JSONCoding",
         .product(name: "CustomDump", package: "swift-custom-dump"),
       ]
     ),
@@ -62,6 +67,15 @@ let package = Package(
       dependencies: [
         "ClientProtocol",
         .product(name: "SQLiteData", package: "sqlite-data"),
+      ]
+    ),
+
+    .target(name: "JSONCoding"),
+    .testTarget(
+      name: "JSONCodingTests",
+      dependencies: [
+        "JSONCoding",
+        .product(name: "CustomDump", package: "swift-custom-dump"),
       ]
     ),
 

@@ -1,6 +1,6 @@
 import CustomDump
 import Foundation
-import HostProtocol
+import JSONCoding
 import Testing
 
 @Suite
@@ -25,5 +25,15 @@ struct JSONValueTests {
   @Test
   func encodesEveryKind() throws {
     expectNoDifference(try JSONValue(encoding: Self.value), Self.value)
+  }
+
+  @Test
+  func convertsToValue() throws {
+    struct Point: Codable, Hashable {
+      var x: Int
+      var y: Double
+    }
+    expectNoDifference(try JSONValue(encoding: Point(x: 1, y: 2)).decoded(), Point(x: 1, y: 2))
+    #expect(throws: DecodingError.self) { try JSONValue.null.decoded(as: Point.self) }
   }
 }
