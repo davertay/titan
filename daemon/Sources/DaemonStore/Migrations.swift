@@ -7,6 +7,7 @@ extension DatabaseMigrator {
     var migrator = DatabaseMigrator()
     migrator.registerMigration("Create 'events' table", migrate: createTableEvents(_:))
     migrator.registerMigration("Create 'commandResults' table", migrate: createTableCommandResults(_:))
+    migrator.registerMigration("Add 'lastEvent' to 'commandResults'", migrate: addLastEventToCommandResults(_:))
     migrator.registerSharedMigrations()
     return migrator
   }
@@ -40,4 +41,8 @@ private func createTableCommandResults(_ db: Database) throws {
     """
   )
   .execute(db)
+}
+
+private func addLastEventToCommandResults(_ db: Database) throws {
+  try #sql(#"ALTER TABLE "commandResults" ADD COLUMN "lastEvent" INTEGER"#).execute(db)
 }

@@ -35,7 +35,7 @@ final class ClientCommandTests {
         try await $0.exchange(#"{"type":"command","id":"c1","command":{"type":"test.say","content":{"text":"hi"}}}"#)
       }
     }
-    #expect(reply == #"{"id":"c1","result":{"content":{"runs":1},"type":"commandAccepted"},"type":"reply"}"#)
+    #expect(reply == #"{"id":"c1","result":{"content":{"runs":1},"lastEvent":1,"type":"commandAccepted"},"type":"reply"}"#)
     let saved = try savedRecords()
     expectNoDifference(saved.events.map(\.name), ["test.said"])
     expectNoDifference(saved.events.map(\.payload), [#"{"text":"hi"}"#])
@@ -167,6 +167,52 @@ final class ClientCommandTests {
   }
 
   @Test
+  func clientGetsSameResultAndNumberForSameIDEvenAfterRestart() async throws {
+    let handler = SayHandler()
+    let id = UUID()
+    var replies: [CommandAccepted<Say.Result>] = []
+    for _ in 1...2 {
+      replies += try await withSayingDaemon(handler) { port in
+        let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+        let replies = [try await client.send(Say(text: "hi"), id: id), try await client.send(Say(text: "hi"), id: id)]
+        _ = try await client.send(Say(text: "another"))
+        return replies
+      }
+    }
+    expectNoDifference(replies, Array(repeating: CommandAccepted(result: Say.Result(runs: 1), lastEvent: 1), count: 4))
+    #expect(handler.runs.count == 3)
+  }
+
+  @Test
+  func clientGetsNoNumberForCommandWithoutEvents() async throws {
+    let reply = try await withSayingDaemon { port in
+      let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+      _ = try await client.send(Say(text: "hi"))
+      return try await client.send(Listen())
+    }
+    expectNoDifference(reply, CommandAccepted(result: "silence", lastEvent: nil))
+  }
+
+  @Test
+  func clientThrowsRefusalWithCodeAndMessage() async throws {
+    try await withSayingDaemon { port in
+      let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+      await #expect(throws: DaemonClientError.refused(code: ErrorCode(rawValue: "tooLoud"), message: "Not so loud.")) {
+        try await client.send(Say(text: "", refuses: true))
+      }
+    }
+    expectNoDifference(try savedRecords().commands.map(\.lastEvent), [nil])
+  }
+
+  @Test
+  func droppedConnectionFailsCommandWithoutSendingItAgain() async throws {
+    let server = try DroppingServer()
+    let client = try await DaemonClient(settings: ConnectionSettings(port: server.start(), token: testToken))
+    await #expect(throws: DaemonClientError.disconnected) { try await client.send(Say(text: "hi")) }
+    #expect(server.receivedMessages == 1)
+  }
+
+  @Test
   func workAfterCommitOutlivesConnection() async throws {
     let (disconnected, disconnect) = AsyncStream<Void>.makeStream()
     let (finished, finish) = AsyncStream<Bool>.makeStream()
@@ -238,7 +284,7 @@ struct Say: DaemonCommand {
   var text: String
   var refuses: Bool?
 
-  struct Result: Codable {
+  struct Result: Codable, Hashable {
     /// How often the handler has run, so that a second run gives a different result.
     var runs: Int
   }

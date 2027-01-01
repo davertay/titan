@@ -63,6 +63,24 @@ final class DaemonDatabaseTests {
   }
 
   @Test
+  func databaseFromBeforeEventNumbersKeepsCommandResults() throws {
+    try file.createIfMissing()
+    let old = try DatabasePool(path: file.path)
+    try DatabaseMigrator.daemon.migrate(old, upTo: "Create 'commandResults' table")
+    var shared = DatabaseMigrator()
+    shared.registerSharedMigrations()
+    try shared.migrate(old)
+    try old.write { try $0.execute(sql: "INSERT INTO commandResults VALUES ('a', 'note.add', 'hash', '{}', '2009-02-13 23:31:30.000')") }
+    try old.close()
+
+    let database = try DaemonDatabase(file: file)
+    expectNoDifference(
+      try database.writer.read { try CommandRecord.fetchAll($0) },
+      [CommandRecord(commandID: "a", command: "note.add", contentHash: "hash", outcome: "{}", lastEvent: nil, createdAt: now)]
+    )
+  }
+
+  @Test
   func refusesFileInUseUntilClosed() throws {
     let first = try DaemonDatabase(file: file)
     let link = DatabaseFile(url: folder.appending(path: "link.sqlite"))

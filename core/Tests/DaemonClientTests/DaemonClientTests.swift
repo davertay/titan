@@ -1,6 +1,8 @@
 import ClientProtocol
+import DaemonEvents
 import DependenciesTestSupport
 import Foundation
+import JSONCoding
 import Synchronization
 import Testing
 
@@ -133,6 +135,85 @@ struct DaemonClientTests {
   }
 
   @Test
+  func sendsCommandAndDecodesItsResult() async throws {
+    let client = try await makeClient()
+    async let reply = client.send(AddNote(text: "hi"))
+    try await socket.waitForSentCount(1)
+    #expect(try socket.sentRequests() == [addNoteRequest(id: firstID)])
+    try socket.deliver(accepted(id: firstID, result: ["id": 1], lastEvent: 7))
+    #expect(try await reply == CommandAccepted(result: AddNote.Result(id: 1), lastEvent: 7))
+  }
+
+  @Test
+  func sendsCommandWithGivenID() async throws {
+    let client = try await makeClient()
+    let id = try #require(UUID(uuidString: "11111111-2222-3333-4444-555555555555"))
+    async let reply = client.send(AddNote(text: "hi"), id: id)
+    try await socket.waitForSentCount(1)
+    #expect(try socket.sentRequests() == [addNoteRequest(id: id.uuidString)])
+    try socket.deliver(accepted(id: id.uuidString, result: ["id": 1]))
+    #expect(try await reply.lastEvent == nil)
+  }
+
+  @Test
+  func oneReplyAnswersEveryAttemptWithItsID() async throws {
+    let client = try await makeClient()
+    let id = UUID()
+    async let first = client.send(AddNote(text: "hi"), id: id)
+    async let second = client.send(AddNote(text: "hi"), id: id)
+    try await socket.waitForSentCount(2)
+    try socket.deliver(accepted(id: id.uuidString, result: ["id": 1], lastEvent: 7))
+    #expect(try await first == second)
+  }
+
+  @Test
+  func cancellingOneAttemptLeavesTheOtherWaiting() async throws {
+    let client = try await makeClient()
+    let id = UUID()
+    let cancelled = Task { try await client.send(AddNote(text: "hi"), id: id) }
+    try await socket.waitForSentCount(1)
+    let retry = Task { try await client.send(AddNote(text: "hi"), id: id) }
+    try await socket.waitForSentCount(2)
+    cancelled.cancel()
+    await #expect(throws: CancellationError.self) { try await cancelled.value }
+    try socket.deliver(accepted(id: id.uuidString, result: ["id": 1], lastEvent: 7))
+    #expect(try await retry.value.lastEvent == 7)
+  }
+
+  @Test
+  func refusedCommandThrowsCodeAndMessage() async throws {
+    let client = try await makeClient()
+    let refused = Task { try await client.send(AddNote(text: "")) }
+    try await socket.waitForSentCount(1)
+    try socket.deliver(.error(.init(id: firstID, code: ErrorCode(rawValue: "emptyNote"), message: "No")))
+    await #expect(throws: DaemonClientError.refused(code: ErrorCode(rawValue: "emptyNote"), message: "No")) { try await refused.value }
+  }
+
+  @Test
+  func droppedConnectionEndsWaitingAndLaterCommands() async throws {
+    let client = try await makeClient()
+    let waiting = Task { try await client.send(AddNote(text: "hi")) }
+    try await socket.waitForSentCount(1)
+    socket.close()
+    await #expect(throws: DaemonClientError.disconnected) { try await waiting.value }
+    await #expect(throws: DaemonClientError.disconnected) { try await client.send(AddNote(text: "hi")) }
+  }
+
+  @Test(arguments: [RequestResult.commandAccepted(.init(result: "text", lastEvent: 7)), .turnCompleted])
+  func unreadableResultFailsItsCommandOnly(result: RequestResult) async throws {
+    let client = try await makeClient()
+    let unreadable = Task { try await client.send(AddNote(text: "hi")) }
+    try await socket.waitForSentCount(1)
+    try socket.deliver(.reply(.init(id: firstID, result: result)))
+    await #expect(throws: DaemonClientError.unexpectedReply) { try await unreadable.value }
+
+    async let next = client.send(AddNote(text: "hi"))
+    try await socket.waitForSentCount(2)
+    try socket.deliver(accepted(id: secondID, result: ["id": 2]))
+    #expect(try await next.result.id == 2)
+  }
+
+  @Test
   func unreachableDaemon() async throws {
     // Port 1 is reserved, so nothing listens on it.
     let settings = ConnectionSettings(port: 1, token: ClientToken(rawValue: "secret")!)
@@ -143,17 +224,34 @@ struct DaemonClientTests {
     try await DaemonClient(settings: ConnectionSettings(token: ClientToken(rawValue: "secret")!)) { _ in socket }
   }
 
+  private func addNoteRequest(id: String) -> ClientRequest {
+    .command(.init(id: id, command: .featureCommand(.init(name: "note.add", content: ["text": "hi"]))))
+  }
+
+  private func accepted(id: String, result: JSONValue, lastEvent: Int? = nil) -> ClientReply {
+    .reply(.init(id: id, result: .commandAccepted(.init(result: result, lastEvent: lastEvent))))
+  }
+
   private func status(uptime: Int) -> DaemonStatus {
     DaemonStatus(version: "0.1.0", pid: 1, uptime: uptime, clients: 1, hosts: 0)
   }
 }
 
+private struct AddNote: DaemonCommand {
+  static let name = "note.add"
+  var text: String
+
+  struct Result: Codable, Hashable {
+    var id: Int
+  }
+}
+
 private final class FakeSocket: DaemonSocket {
   private let incoming = AsyncThrowingStream<String, any Error>.makeStream()
-  private let sent = Mutex(0)
+  private let sent = Mutex<[String]>([])
 
   func send(_ text: String) async throws {
-    sent.withLock { $0 += 1 }
+    sent.withLock { $0.append(text) }
   }
 
   func receive() async throws -> String {
@@ -173,8 +271,12 @@ private final class FakeSocket: DaemonSocket {
     deliver(String(decoding: try JSONEncoder().encode(reply), as: UTF8.self))
   }
 
+  func sentRequests() throws -> [ClientRequest] {
+    try sent.withLock { $0 }.map { try JSONDecoder().decode(ClientRequest.self, from: Data($0.utf8)) }
+  }
+
   func waitForSentCount(_ count: Int) async throws {
-    while sent.withLock({ $0 }) < count {
+    while sent.withLock({ $0.count }) < count {
       try await Task.sleep(for: .milliseconds(1))
     }
   }

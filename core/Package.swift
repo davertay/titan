@@ -51,13 +51,18 @@ let package = Package(
       name: "DaemonClient",
       dependencies: [
         "ClientProtocol",
+        "DaemonEvents",
+        "JSONCoding",
         .product(name: "Dependencies", package: "swift-dependencies"),
       ]
     ),
     .testTarget(
       name: "DaemonClientTests",
       dependencies: [
+        "ClientProtocol",
         "DaemonClient",
+        "DaemonEvents",
+        "JSONCoding",
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
       ]
     ),

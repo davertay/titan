@@ -107,12 +107,11 @@ public enum RequestResult: Codable, Hashable, Sendable {
   case sessionStarted(SessionStarted)
   case turnCompleted
   /// The result of a feature's command.
-  case commandAccepted(JSONValue)
+  case commandAccepted(CommandAccepted<JSONValue>)
   case unknown(type: String)
 
   private enum CodingKeys: String, CodingKey {
     case type
-    case content
   }
 
   public init(from decoder: any Decoder) throws {
@@ -121,7 +120,7 @@ public enum RequestResult: Codable, Hashable, Sendable {
     case "status": self = .status(try DaemonStatus(from: decoder))
     case "sessionStarted": self = .sessionStarted(try SessionStarted(from: decoder))
     case "turnCompleted": self = .turnCompleted
-    case "commandAccepted": self = .commandAccepted(try container.decode(JSONValue.self, forKey: .content))
+    case "commandAccepted": self = .commandAccepted(try CommandAccepted(from: decoder))
     case let type: self = .unknown(type: type)
     }
   }
@@ -137,9 +136,9 @@ public enum RequestResult: Codable, Hashable, Sendable {
       try session.encode(to: encoder)
     case .turnCompleted:
       try container.encode("turnCompleted", forKey: .type)
-    case .commandAccepted(let result):
+    case .commandAccepted(let accepted):
       try container.encode("commandAccepted", forKey: .type)
-      try container.encode(result, forKey: .content)
+      try accepted.encode(to: encoder)
     case .unknown(let type):
       try container.encode(type, forKey: .type)
     }
@@ -157,6 +156,25 @@ public struct SessionStarted: Codable, Hashable, Sendable {
     case sessionID = "sessionId"
   }
 }
+
+public struct CommandAccepted<Result: Codable & Sendable>: Codable, Sendable {
+  public var result: Result
+  /// The sequence number of the last event that the command appended. `nil` if it appended none.
+  public var lastEvent: Int?
+
+  public init(result: Result, lastEvent: Int?) {
+    self.result = result
+    self.lastEvent = lastEvent
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case result = "content"
+    case lastEvent
+  }
+}
+
+extension CommandAccepted: Equatable where Result: Equatable {}
+extension CommandAccepted: Hashable where Result: Hashable {}
 
 public struct DaemonStatus: Codable, Hashable, Sendable {
   public var version: String

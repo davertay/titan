@@ -1,3 +1,4 @@
+import ClientProtocol
 import CustomDump
 import DaemonEvents
 import DependenciesTestSupport
@@ -19,7 +20,7 @@ struct CommandRunnerTests {
   func savesEventsChangesAndResult() async throws {
     try await withRunner { database, runner in
       let result = try await runner.run(AddNote(text: "first"), id: "a")
-      expectNoDifference(result, AddNote.Result(id: 1))
+      expectNoDifference(result, CommandAccepted(result: AddNote.Result(id: 1), lastEvent: 1))
       let contents = try Contents(database)
       expectNoDifference(contents.events.map(\.name), ["note.added"])
       expectNoDifference(contents.notes, [Note(id: 1, text: "first")])
@@ -31,6 +32,7 @@ struct CommandRunnerTests {
             command: "note.add",
             contentHash: "a6ed1c596ebafc4723b8c295c4ebe7e062c014debf0d341251bf5fb92d26b229",
             outcome: #"{"result":{"id":1}}"#,
+            lastEvent: 1,
             createdAt: now
           )
         ]
@@ -42,29 +44,59 @@ struct CommandRunnerTests {
   func retryReturnsFirstResultEvenAfterReopening() async throws {
     let before = try await withRunner { database, runner in
       for _ in 1...2 {
-        #expect(try await runner.run(AddNote(text: "first"), id: "a").id == 1)
+        #expect(try await runner.run(AddNote(text: "first"), id: "a").result.id == 1)
       }
       return try Contents(database)
     }
     try await withRunner { database, runner in
-      #expect(try await runner.run(AddNote(text: "first"), id: "a").id == 1)
+      #expect(try await runner.run(AddNote(text: "first"), id: "a").result.id == 1)
       expectNoDifference(try Contents(database), before)
       #expect(handled.count == 1)
       #expect(committed.count == 1)
-      #expect(try await runner.run(AddNote(text: "first"), id: "b").id == 2)
+      #expect(try await runner.run(AddNote(text: "first"), id: "b").result.id == 2)
     }
+  }
+
+  @Test
+  func retryReturnsNumberOfLastOfSeveralEvents() async throws {
+    let handler = AddNoteHandler(onHandle: { transaction in
+      try transaction.append(NoteAdded(id: 100, text: "extra"))
+    })
+    try await withRunner(handler) { _, runner in
+      let accepted = try await runner.run(AddNote(text: "first"), id: "a")
+      #expect(accepted.lastEvent == 2)
+    }
+    try await withRunner(handler) { database, runner in
+      _ = try await EventLog(database: database, types: [NoteAdded.self]).write { try $0.append(NoteAdded(id: 200, text: "later")) }
+      #expect(try await runner.run(AddNote(text: "first"), id: "a").lastEvent == 2)
+    }
+  }
+
+  @Test
+  func commandWithoutEventsHasNoNumber() async throws {
+    let database = try notesDatabase.open()
+    let runner = try CommandRunner(
+      eventLog: EventLog(database: database, types: [NoteAdded.self]),
+      handlers: [AddNoteHandler(), CountNotesHandler(onHandle: {})]
+    )
+    _ = try await runner.run(AddNote(text: "first"), id: "a")
+    for _ in 1...2 {
+      let accepted = try await runner.run(CountNotes(), id: "b")
+      expectNoDifference(accepted, CommandAccepted(result: 1, lastEvent: nil))
+    }
+    try database.close()
   }
 
   @Test
   func copiesAtTheSameTimeRunOnce() async throws {
     try await withRunner { database, runner in
-      let results = try await withThrowingTaskGroup(of: AddNote.Result.self) { group in
+      let results = try await withThrowingTaskGroup(of: CommandAccepted<AddNote.Result>.self) { group in
         for _ in 1...20 {
           group.addTask { try await runner.run(AddNote(text: "first"), id: "a") }
         }
         return try await group.reduce(into: []) { $0.append($1) }
       }
-      expectNoDifference(results, Array(repeating: AddNote.Result(id: 1), count: 20))
+      expectNoDifference(results, Array(repeating: CommandAccepted(result: AddNote.Result(id: 1), lastEvent: 1), count: 20))
       #expect(handled.count == 1)
       #expect(committed.count == 1)
       #expect(try Contents(database).events.count == 1)
@@ -81,6 +113,7 @@ struct CommandRunnerTests {
         #expect(contents.events.isEmpty)
         #expect(contents.notes.isEmpty)
         let outcomes = try contents.commands.map { try sortedJSON($0.outcome) }
+        expectNoDifference(contents.commands.map(\.lastEvent), [nil])
         expectNoDifference(outcomes, [refusal])
       }
     }
@@ -152,7 +185,7 @@ struct CommandRunnerTests {
       await #expect(throws: CancellationError.self) { try await runner.run(AddNote(text: "first"), id: "a") }
       try expectEmpty(database)
       #expect(committed.count == 0)
-      #expect(try await runner.run(AddNote(text: "first"), id: "a").id == 1)
+      #expect(try await runner.run(AddNote(text: "first"), id: "a").result.id == 1)
       #expect(committed.count == 1)
     }
   }
@@ -180,7 +213,7 @@ struct CommandRunnerTests {
       #expect(committed.count == 0)
 
       try await database.writer.write { try $0.execute(sql: "DROP TRIGGER broken") }
-      #expect(try await runner.run(AddNote(text: "first"), id: "a").id == 1)
+      #expect(try await runner.run(AddNote(text: "first"), id: "a").result.id == 1)
       #expect(committed.count == 1)
     }
   }
@@ -218,7 +251,7 @@ struct CommandRunnerTests {
     for await _ in started {}
     caller.cancel()
     resume.signal()
-    #expect(try await caller.value.id == 1)
+    #expect(try await caller.value.result.id == 1)
     #expect(workIsCancelled.withLock { $0 } == false)
     #expect(try Contents(database).commands.count == 1)
     try database.close()
@@ -263,9 +296,9 @@ struct CommandRunnerTests {
     return result
   }
 
-  private func outcome(of run: () async throws -> AddNote.Result) async -> Result<AddNote.Result, CommandRefusal>? {
+  private func outcome(of run: () async throws -> CommandAccepted<AddNote.Result>) async -> Result<AddNote.Result, CommandRefusal>? {
     do {
-      return .success(try await run())
+      return .success(try await run().result)
     } catch {
       return (error as? CommandRefusal).map { .failure($0) }
     }

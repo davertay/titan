@@ -34,8 +34,12 @@ struct MessageTests {
     ),
     (#"{"id":"c1","result":{"sessionId":"s1","type":"sessionStarted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .sessionStarted(.init(sessionID: "s1"))))),
     (#"{"id":"c1","result":{"type":"turnCompleted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .turnCompleted))),
-    (#"{"id":"c1","result":{"content":{"id":1},"type":"commandAccepted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .commandAccepted(["id": 1])))),
-    (#"{"id":"c1","result":{"content":null,"type":"commandAccepted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .commandAccepted(nil)))),
+    (#"{"id":"c1","result":{"content":{"id":1},"type":"commandAccepted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .commandAccepted(.init(result: ["id": 1], lastEvent: nil))))),
+    (#"{"id":"c1","result":{"content":null,"type":"commandAccepted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .commandAccepted(.init(result: nil, lastEvent: nil))))),
+    (
+      #"{"id":"c1","result":{"content":{"id":1},"lastEvent":7,"type":"commandAccepted"},"type":"reply"}"#,
+      .reply(.init(id: "c1", result: .commandAccepted(.init(result: ["id": 1], lastEvent: 7))))
+    ),
     (#"{"id":"c1","text":"hi","type":"update"}"#, .update(.init(id: "c1", text: "hi"))),
     (#"{"id":"q1","result":{"type":"later"},"type":"reply"}"#, .reply(.init(id: "q1", result: .unknown(type: "later")))),
     (#"{"code":"unsupported","id":"q1","message":"No","type":"error"}"#, .error(.init(id: "q1", code: .unsupported, message: "No"))),
