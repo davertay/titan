@@ -1,5 +1,6 @@
 import Dependencies
 import Design
+import DraftForm
 import SwiftUI
 import WindowData
 import WorkflowDatabase
@@ -8,16 +9,14 @@ struct NewWorkflowView: View {
   @Bindable
   var model: NewWorkflowModel
 
-  @State
-  private var isIconHovered = false
-
-  @Environment(\.dismiss)
-  private var dismiss
-
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
       header
-      DraftDetailsView(model: model)
+      DraftDetailsView(
+        model: model,
+        title: "What do you want to work on?",
+        placeholder: "A sentence is enough, or paste an issue link. The agent will ask about the rest."
+      )
       if model.repos.isEmpty {
         noRepos
       } else {
@@ -28,63 +27,16 @@ struct NewWorkflowView: View {
         FieldView("Model and effort") { AgentField(model: model) }
       }
       Divider()
-      footer
+      DraftFooterView(model: model)
     }
     .padding(22)
     .frame(minWidth: 560, idealWidth: 600, maxWidth: 800, minHeight: 480, maxHeight: 900)
-    .foregroundStyle(Palette.ink)
-    .background(Palette.panel)
-    .navigationTitle("New Workflow")
-    .navigationSubtitle(model.windowSubtitle)
-    .dismissalConfirmationDialog("Discard this draft?", shouldPresent: model.shouldConfirmClose) {
-      Button("Discard Draft", role: .destructive) {}
-      Button("Keep Editing", role: .cancel) {}
-    } message: {
-      Text("What you entered hasn't been saved.")
-    }
-    .alert(
-      "Something went wrong",
-      isPresented: Binding {
-        model.errorMessage != nil
-      } set: {
-        if !$0 { model.errorMessage = nil }
-      }
-    ) {
-    } message: {
-      Text(model.errorMessage ?? "")
-    }
+    .draftWindow(title: "New Workflow", model: model)
   }
 
   private var header: some View {
     HStack(spacing: 11) {
-      Button {
-        model.emojiTapped()
-      } label: {
-        Text(model.draft.emoji)
-          .font(.system(size: 25))
-          .frame(width: 40, height: 40)
-          .background {
-            RoundedRectangle(cornerRadius: 10, style: .circular)
-              .fill(Palette.chip)
-              .strokeBorder(iconBorderColor)
-          }
-      }
-      .buttonStyle(.plain)
-      .simultaneousGesture(
-        LongPressGesture().onEnded { _ in model.emojiLongPressed() }
-      )
-      .help("Pick another emoji. Press and hold to choose one.")
-      .accessibilityLabel("Pick another emoji")
-      .accessibilityValue(model.draft.emoji)
-      .accessibilityAction(named: "Choose an emoji") { model.emojiLongPressed() }
-      .onHover { isIconHovered = $0 }
-      .popover(isPresented: $model.isShowingEmojis, arrowEdge: .bottom) {
-        EmojiPickerView(selection: model.draft.emoji) {
-          model.emojiPicked($0)
-        } onShuffleTapped: {
-          model.shuffleEmojiTapped()
-        }
-      }
+      DraftEmojiButton(model: model)
       Text("New Workflow")
         .font(.system(size: 18, weight: .bold))
       Spacer()
@@ -129,27 +81,6 @@ struct NewWorkflowView: View {
       RoundedRectangle(cornerRadius: 10, style: .circular)
         .strokeBorder(Palette.mute, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
     }
-  }
-
-  private var footer: some View {
-    HStack {
-      Text("⌘↩ to start")
-        .foregroundStyle(Palette.mute)
-      Spacer()
-      Button("Cancel") { dismiss() }
-        .keyboardShortcut(.cancelAction)
-      Button("Start Design") {
-        model.startButtonTapped()
-      }
-      .buttonStyle(.borderedProminent)
-      .tint(Palette.needsYou)
-      .keyboardShortcut(.return, modifiers: .command)
-    }
-    .controlSize(.large)
-  }
-
-  private var iconBorderColor: Color {
-    isIconHovered ? Palette.mute : Palette.line
   }
 }
 
