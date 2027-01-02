@@ -33,11 +33,13 @@ actor HostSession: AgentSession {
   nonisolated let id: String
   private let tokenHash: HostTokenHash
   private let store: any HostMessageSaving
+  /// Must not count time asleep, or a host that was away when the Mac went to sleep has no time to return.
   nonisolated let clock: any Clock<Duration>
   /// Makes command IDs. A counter would repeat IDs after the daemon restarts, and the host would ignore those commands.
   private let uuid: UUIDGenerator
   /// Carries the session ID.
   nonisolated let logger: Logger
+  /// Called once, before anyone waiting on the session learns that it ended.
   private let onEnd: @Sendable () -> Void
   private let starting = AsyncThrowingStream<Never, any Error>.makeStream()
   private var state = State.waitingForHost
@@ -59,13 +61,10 @@ actor HostSession: AgentSession {
   private var host: (any RunningHost)?
   private var stopping: Task<Void, Never>?
 
-  /// Given a `saved` session, carries on with it. Then call `waitForReturn` instead of `start`. The clock must not count time
-  /// asleep, or a host that was away when the Mac went to sleep has no time to return. `onEnd` is called once, before anyone
-  /// waiting on the session learns that it ended.
+  /// A new session. Call `start` to launch its host.
   init(
     id: String,
     tokenHash: HostTokenHash,
-    restoring saved: SavedHostSession? = nil,
     store: any HostMessageSaving,
     clock: any Clock<Duration>,
     uuid: UUIDGenerator,
@@ -77,19 +76,33 @@ actor HostSession: AgentSession {
     self.store = store
     self.clock = clock
     self.uuid = uuid
-    var logger = logger
-    logger[metadataKey: "session"] = "\(id)"
-    self.logger = logger
+    self.logger = logger.with(sessionID: id)
     self.onEnd = onEnd
-    if let saved {
-      isSaved = true
-      lastSeq = saved.lastSeq
-      lastSavedSeq = saved.lastSeq
-      unfinishedCommands = saved.unfinishedCommands
-      // An earlier turn can be unfinished too, if it ended just before the daemon could save that.
-      let turn = saved.unfinishedCommands.last { if case .sendPrompt = $0.command { true } else { false } }
-      state = turn.map { .runningTurn(commandID: $0.id, nil) } ?? .idle
-    }
+  }
+
+  /// Carries on with a saved session. Call `waitForReturn` instead of `start`.
+  init(
+    restoring saved: SavedHostSession,
+    store: any HostMessageSaving,
+    clock: any Clock<Duration>,
+    uuid: UUIDGenerator,
+    logger: Logger,
+    onEnd: @escaping @Sendable () -> Void
+  ) {
+    id = saved.id
+    tokenHash = saved.tokenHash
+    self.store = store
+    self.clock = clock
+    self.uuid = uuid
+    self.logger = logger.with(sessionID: saved.id)
+    self.onEnd = onEnd
+    isSaved = true
+    lastSeq = saved.lastSeq
+    lastSavedSeq = saved.lastSeq
+    unfinishedCommands = saved.unfinishedCommands
+    // An earlier turn can be unfinished too, if it ended just before the daemon could save that.
+    let turn = saved.unfinishedCommands.last { if case .sendPrompt = $0.command { true } else { false } }
+    state = turn.map { .runningTurn(commandID: $0.id, nil) } ?? .idle
   }
 
   /// Launches the host and waits until the session is ready for prompts. Throws if it ends before that. Call this only once.
@@ -380,5 +393,13 @@ actor HostSession: AgentSession {
 
   private func logIgnoredMessage() {
     logger.debug("Ignored an unknown or unexpected message from a host")
+  }
+}
+
+extension Logger {
+  fileprivate func with(sessionID: String) -> Logger {
+    var logger = self
+    logger[metadataKey: "session"] = "\(sessionID)"
+    return logger
   }
 }

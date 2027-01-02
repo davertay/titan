@@ -14,30 +14,20 @@ struct HostCredentials: Hashable, Sendable {
 }
 
 struct HostSessionLauncher: AgentSessionLaunching {
-  private let tokens: any HostTokenStoring
-  private let store: any HostMessageSaving
+  private let sessions: HostSessionFactory
   private let provisioner: any HostProvisioning
-  private let logger: Logger
-  @Dependency(\.suspendingClock)
-  private var clock
   @Dependency(\.uuid)
   private var uuid
 
-  init(tokens: any HostTokenStoring, store: any HostMessageSaving, provisioner: any HostProvisioning, logger: Logger) {
-    self.tokens = tokens
-    self.store = store
+  init(sessions: HostSessionFactory, provisioner: any HostProvisioning) {
+    self.sessions = sessions
     self.provisioner = provisioner
-    self.logger = logger
   }
 
   /// Cancelling ends the session, and then returns only once the host is gone.
   func start(onCreate: @Sendable (any AgentSession) async throws -> Void) async throws -> any AgentSession {
     let credentials = HostCredentials(sessionID: uuid().uuidString, token: .random())
-    let tokenHash = HostTokenHash(of: credentials.token)
-    let session = HostSession(id: credentials.sessionID, tokenHash: tokenHash, store: store, clock: clock, uuid: uuid, logger: logger) { [tokens] in
-      tokens.revoke(tokenHash)
-    }
-    tokens.add(tokenHash, for: session)
+    let session = sessions.create(id: credentials.sessionID, tokenHash: HostTokenHash(of: credentials.token))
     do {
       try await onCreate(session)
       try await withLogger(session.logger) { _ in

@@ -196,7 +196,8 @@ struct ShutdownTests {
   private func launcherOfTestHosts() -> (HostSessionLauncher, TestHostProvisioner, InMemoryHostTokenStore) {
     let tokens = InMemoryHostTokenStore()
     let provisioner = TestHostProvisioner()
-    return (HostSessionLauncher(tokens: tokens, store: TestHostMessageStore(), provisioner: provisioner, logger: noOpLogger), provisioner, tokens)
+    let sessions = HostSessionFactory(tokens: tokens, store: TestHostMessageStore(), logger: noOpLogger)
+    return (HostSessionLauncher(sessions: sessions, provisioner: provisioner), provisioner, tokens)
   }
 
   private func startSession(port: Int, provisioner: TestHostProvisioner) async throws -> (HostCredentials, TestHost) {

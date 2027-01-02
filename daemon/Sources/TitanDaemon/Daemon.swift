@@ -39,7 +39,8 @@ public struct Daemon: Service {
   ) throws {
     let hostTokens = InMemoryHostTokenStore()
     let store = HostMessageStore(database: database)
-    let restored = try HostSessionRestorer(tokens: hostTokens, store: store, logger: logger).restore()
+    let sessions = HostSessionFactory(tokens: hostTokens, store: store, logger: logger)
+    let restored = try HostSessionRestorer(sessions: sessions, store: store).restore()
     let port = ListeningPort()
     let launcher: any AgentSessionLaunching
     do {
@@ -48,7 +49,7 @@ public struct Daemon: Service {
         environment: environment,
         port: port
       )
-      launcher = HostSessionLauncher(tokens: hostTokens, store: store, provisioner: provisioner, logger: logger)
+      launcher = HostSessionLauncher(sessions: sessions, provisioner: provisioner)
     } catch {
       logger.warning("Can't start sessions", metadata: ["reason": "\(error.localizedDescription)"])
       launcher = UnavailableSessionLauncher(error: error)

@@ -370,16 +370,7 @@ struct HostMessageSavingTests {
     let first = DaemonMessage.Command(id: "c1", command: .sendPrompt(.init(text: "first")))
     let second = DaemonMessage.Command(id: "c2", command: .sendPrompt(.init(text: "second")))
     let saved = SavedHostSession(id: "s1", tokenHash: testHostToken.hash, unfinishedCommands: [first, second], lastSeq: 4)
-    let session = HostSession(
-      id: saved.id,
-      tokenHash: saved.tokenHash,
-      restoring: saved,
-      store: store,
-      clock: clock,
-      uuid: .incrementing,
-      logger: noOpLogger,
-      onEnd: {}
-    )
+    let session = HostSession(restoring: saved, store: store, clock: clock, uuid: .incrementing, logger: noOpLogger) {}
     await session.waitForReturn()
     var messages = try await reconnect(session)
     #expect(await messages.next() == .resume(.init(seq: 4)))

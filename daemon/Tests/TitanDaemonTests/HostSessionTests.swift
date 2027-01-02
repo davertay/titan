@@ -790,7 +790,8 @@ struct HostSessionTests {
       $0.continuousClock = clock
       $0.suspendingClock = clock
     } operation: {
-      let launcher = HostSessionLauncher(tokens: tokens, store: TestHostMessageStore(), provisioner: provisioner, logger: log.logger)
+      let sessions = HostSessionFactory(tokens: tokens, store: TestHostMessageStore(), logger: log.logger)
+      let launcher = HostSessionLauncher(sessions: sessions, provisioner: provisioner)
       try await withDaemon(hostTokens: tokens, launcher: launcher, logger: log.logger) { port in
         let hosts = Hosts(port: port, provisioner: provisioner, launcher: launcher, log: log)
         let result = await Result { try await body(hosts) }
