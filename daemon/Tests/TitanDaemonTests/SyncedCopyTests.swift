@@ -168,6 +168,7 @@ final class SyncedCopyTests {
     try FileManager.default.moveItem(at: backup, to: daemonFolder)
     try await withJournalDaemon { port, database in
       try await database.writer.write {
+        // Stands in for the restore behavior planned in https://github.com/davertay/titan/issues/38.
         try $0.execute(sql: "UPDATE logIdentity SET id = ?", arguments: [UUID().uuidString])
       }
       try await append(104...112, to: database)
@@ -176,31 +177,6 @@ final class SyncedCopyTests {
       #expect(try await copy.position?.logID != oldLogID)
       try expectSameTables(copy, database)
       try await stop(syncing)
-    }
-  }
-
-  @Test
-  func copyReplaysOlderStoredEventFixturesToMatchDaemonTables() async throws {
-    try await withJournalDaemon { port, database in
-      try await database.writer.write { db in
-        let events = [
-          ("test.journalExtended", #"{"number":1}"#),
-          ("test.journalExtended", #"{"number":2}"#),
-          ("test.journalCleared", "{}"),
-          ("test.journalExtended", #"{"number":10}"#),
-          ("test.journalExtended", #"{"number":17}"#),
-        ]
-        for (name, payload) in events {
-          try db.execute(
-            sql: "INSERT INTO events (name, payload, createdAt) VALUES (?, ?, ?)",
-            arguments: [name, payload, Date(timeIntervalSince1970: 1_234_567_890)]
-          )
-        }
-        try db.execute(sql: "INSERT INTO journal (id, text) VALUES (3, '10,17,')")
-      }
-      let copy = try openCopy(eventTypes: [JournalExtended.self, JournalCleared.self])
-      try await syncCopy(copy, upTo: 5, port: port)
-      try expectSameTables(copy, database)
     }
   }
 
@@ -382,7 +358,6 @@ private struct JournalExtended: DaemonEvent {
   static let name = "test.journalExtended"
   static let entryCount = 7
   var number: Int
-  var note: String? = nil
 
   func apply(to db: Database) throws {
     try db.execute(

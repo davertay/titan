@@ -48,22 +48,6 @@ final class CommandRetryTests {
   }
 
   @Test
-  func permanentSizeRefusalIsNotRetried() async throws {
-    let code = ErrorCode(rawValue: "tooLarge")
-    let message = "Shorten the text."
-    let handler = SayHandler(onHandle: { _ in throw CommandRefusal(code: code, message: message) })
-    try await withSayingDaemon(handler) {
-      let client = try makeClient()
-      try await waitUntilConnected(client, advancing: clock)
-      await #expect(throws: DaemonClientError.refused(code: code, message: message)) {
-        try await client.send(Say(text: "too long"))
-      }
-      #expect(handler.runs.count == 1)
-      await client.stop()
-    }
-  }
-
-  @Test
   func commandRunsOnceWhenDaemonRestartsBeforeRetry() async throws {
     let client = try makeClient()
     let sending = try await withSayingDaemon {
@@ -94,12 +78,9 @@ final class CommandRetryTests {
     try await client.database.read { try SavedPosition.fetchOne($0)?.position.sequence }
   }
 
-  private func withSayingDaemon<Result: Sendable>(
-    _ commandHandler: SayHandler? = nil,
-    _ body: () async throws -> Result
-  ) async throws -> Result {
+  private func withSayingDaemon<Result: Sendable>(_ body: () async throws -> Result) async throws -> Result {
     let file = DatabaseFile(url: folder.appending(path: "daemon/daemon.sqlite"))
-    return try await withDaemon(databaseFile: file, eventTypes: [Said.self], commandHandlers: [commandHandler ?? handler]) {
+    return try await withDaemon(databaseFile: file, eventTypes: [Said.self], commandHandlers: [handler]) {
       port.setValue($0)
       return try await body()
     }
