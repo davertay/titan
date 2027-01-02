@@ -15,9 +15,13 @@ public struct Daemon: Service {
   private static let commandHandlers: [any CommandHandler] = []
 
   private let database: DaemonDatabase
+  private let restored: [HostSession]
+  private let sessions: RunningSessions
+  private let hostChannels = OpenHostChannels()
   private let services: [any Service]
   private let logger: Logger
 
+  /// Restores the sessions in the database, whose hosts can reconnect only if the daemon uses the same port as before.
   /// Logs a warning if there is no host to launch, and then refuses to start sessions. Throws if the name of an event type or a command is already taken.
   ///
   /// - Parameters:
@@ -32,6 +36,9 @@ public struct Daemon: Service {
     onRunning: @escaping @Sendable (Int) async -> Void = { _ in }
   ) throws {
     let hostTokens = InMemoryHostTokenStore()
+    let store = HostMessageStore(database: database)
+    let sessions = HostSessionFactory(tokens: hostTokens, store: store, logger: logger)
+    let restored = try HostSessionRestorer(sessions: sessions, store: store).restore()
     let port = ListeningPort()
     let launcher: any AgentSessionLaunching
     do {
@@ -40,12 +47,12 @@ public struct Daemon: Service {
         environment: environment,
         port: port
       )
-      launcher = HostSessionLauncher(tokens: hostTokens, provisioner: provisioner, logger: logger)
+      launcher = HostSessionLauncher(sessions: sessions, provisioner: provisioner)
     } catch {
       logger.warning("Can't start sessions", metadata: ["reason": "\(error.localizedDescription)"])
       launcher = UnavailableSessionLauncher(error: error)
     }
-    try self.init(settings: settings, database: database, hostTokens: hostTokens, launcher: launcher, logger: logger) {
+    try self.init(settings: settings, database: database, hostTokens: hostTokens, launcher: launcher, restored: restored, logger: logger) {
       port.set($0)
       await onRunning($0)
     }
@@ -58,14 +65,17 @@ public struct Daemon: Service {
     commandHandlers: [any CommandHandler] = Self.commandHandlers,
     hostTokens: any HostTokenStoring,
     launcher: any AgentSessionLaunching,
+    restored: [HostSession] = [],
     logger: Logger,
     onRunning: @escaping @Sendable (Int) async -> Void
   ) throws {
     let eventLog = try EventLog(database: database, types: eventTypes)
     let commands = try CommandRunner(eventLog: eventLog, handlers: commandHandlers)
     let connections = ConnectionCounter()
-    let sessions = RunningSessions(launcher: launcher)
+    let sessions = RunningSessions(launcher: launcher, restored: restored)
     self.database = database
+    self.restored = restored
+    self.sessions = sessions
     self.logger = logger
     let requests = UnansweredRequests()
     // Services stop in reverse order: clients stay connected until they have the errors of the turns that shutdown fails.
@@ -82,13 +92,22 @@ public struct Daemon: Service {
           logger: logger
         ),
         requests: requests,
+        hostChannels: hostChannels,
         eventLog: eventLog,
         logger: logger,
         onRunning: onRunning
       ),
       requests,
+      hostChannels,
       sessions,
     ]
+  }
+
+  /// Makes the coming shutdown leave the sessions and their hosts running, so that the next daemon can carry on with them.
+  /// Otherwise it ends every session and stops its host.
+  public func prepareToRestart() async {
+    hostChannels.prepareToRestart()
+    await sessions.prepareToRestart()
   }
 
   /// Runs until the surrounding service group shuts down.
@@ -100,6 +119,7 @@ public struct Daemon: Service {
         logger.error("Can't close the database", metadata: ["reason": "\(error.localizedDescription)"])
       }
     }
+    for session in restored { await session.waitForReturn() }
     try await ServiceGroup(services: services, logger: logger).run()
   }
 }

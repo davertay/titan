@@ -15,6 +15,17 @@ swift run titanctl prompt "hi"     # Add --session <id> to continue a session
 
 To run a development daemon beside the real one, set both `TITAN_DATABASE` and `TITAN_PORT`.
 
+## Stopping
+
+- **SIGINT** (Ctrl-C) is a full stop. It ends every session and stops its host. A reconnected host isn't this daemon's child process, so a normal close tells it to exit. One that is disconnected at that moment can't be told: it exits when a later daemon refuses its token, or at its 5 minute retry limit.
+- **SIGTERM**, which launchd sends, is a restart. It saves the events that have arrived and closes host connections as going away, but ends no session and stops no host. A client with a running turn gets the error `daemonRestarting`, and the turn carries on. A session that is still starting ends, because no client has its ID.
+
+After SIGTERM or a crash, start `titand` again with the same port and database within 5 minutes to carry on with its sessions.
+
+Tests that start sessions in a real `titand` must stop it with SIGINT, or kill its hosts themselves.
+
+## Rules
+
 Tests must never open the real database: pass a `DaemonDatabase` in a temporary folder, or set `TITAN_DATABASE` or `CFFIXED_USER_HOME` for a child process.
 
 `DaemonStore` must not import Hummingbird.

@@ -1,6 +1,7 @@
 import ClientProtocol
 import DaemonStore
 import Foundation
+import HostProtocol
 import Hummingbird
 import HummingbirdCore
 import HummingbirdWebSocket
@@ -10,7 +11,9 @@ import ServiceLifecycle
 
 struct ConnectionServer: Service {
   static let hostPath = "/host"
-  private static let maxMessageSize = 1 << 16
+  private static let maxClientMessageSize = 1 << 16
+  /// One server takes both peers, so a frame can be as long as the longer limit. Each peer's own limit applies to its messages.
+  private static let maxFrameSize = max(maxClientMessageSize, HostProtocolConstants.maxHostMessageBytes)
   private static let closeTimeoutSeconds: Int64 = 3
 
   let port: Int
@@ -19,6 +22,7 @@ struct ConnectionServer: Service {
   let connections: any ConnectionCounting
   let clientHandler: ClientRequestHandler
   let requests: UnansweredRequests
+  let hostChannels: OpenHostChannels
   let eventLog: EventLog
   let logger: Logger
   let onRunning: @Sendable (Int) async -> Void
@@ -43,7 +47,7 @@ struct ConnectionServer: Service {
       PromptShutdownChannel(
         base: HTTP1WebSocketUpgradeChannel(
           responder: responder,
-          configuration: .init(ws: .init(closeTimeout: .seconds(Self.closeTimeoutSeconds), validateUTF8: true)),
+          configuration: .init(ws: .init(maxFrameSize: Self.maxFrameSize, closeTimeout: .seconds(Self.closeTimeoutSeconds), validateUTF8: true)),
           shouldUpgrade: { request, channel, _ in try await upgradeDecision(for: request, on: channel) }
         )
       )
@@ -63,12 +67,21 @@ struct ConnectionServer: Service {
         handler: clientHandler,
         requests: requests,
         eventLog: eventLog,
-        maxMessageSize: Self.maxMessageSize,
+        maxMessageSize: Self.maxClientMessageSize,
         logger: logger
       )
       return upgrade(channel, for: .client) { inbound, outbound in try await connection.serve(inbound, outbound) }
     case .host(let session, let token):
-      let connection = HostConnection(session: session, token: token, maxMessageSize: Self.maxMessageSize) { closeAfterTimeout(channel) }
+      guard hostChannels.add(channel) else {
+        try await RefusedUpgradeHandler.install(on: channel, status: .serviceUnavailable)
+        return .dontUpgrade
+      }
+      let connection = HostConnection(
+        session: session,
+        token: token,
+        closeAfterTimeout: { closeAfterTimeout(channel) },
+        drop: { channel.close(promise: nil) }
+      )
       return upgrade(channel, for: .host) { inbound, outbound in try await connection.serve(inbound, outbound) }
     }
   }

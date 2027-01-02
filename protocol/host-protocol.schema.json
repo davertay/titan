@@ -10,6 +10,18 @@
     "unsupportedVersionCloseCode": {
       "description": "The WebSocket close code the daemon uses to refuse an unsupported protocol version.",
       "const": 4001
+    },
+    "maxHostMessageBytes": {
+      "description": "The longest message the host can send. The daemon drops a connection that sends a longer one.",
+      "const": 65536
+    },
+    "heartbeatIntervalSeconds": {
+      "description": "How often each side sends a `heartbeat`.",
+      "const": 15
+    },
+    "reconnectLimitMinutes": {
+      "description": "How long a session outlives its connection. After this, the host exits and the daemon ends the session.",
+      "const": 5
     }
   },
   "$defs": {
@@ -25,6 +37,32 @@
             "command": { "$ref": "#/$defs/HostCommand" }
           },
           "required": ["type", "id", "command"]
+        },
+        {
+          "description": "The daemon's answer to `register`. The host forgets every event up to and including this `seq`, and resends the rest.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "resume" },
+            "seq": { "type": "integer", "description": "The last event the daemon has saved for the session, or 0 if none." }
+          },
+          "required": ["type", "seq"]
+        },
+        {
+          "description": "Every event up to and including this `seq` is saved, so the host can forget them.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "acknowledgement" },
+            "seq": { "type": "integer" }
+          },
+          "required": ["type", "seq"]
+        },
+        {
+          "description": "Shows that the daemon is still there. Sent at a fixed interval, whatever else is sent.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "heartbeat" }
+          },
+          "required": ["type"]
         }
       ]
     },
@@ -63,6 +101,14 @@
             "line": { "type": "integer" }
           },
           "required": ["type", "severity", "message"]
+        },
+        {
+          "description": "Shows that the host is still there. Sent at a fixed interval, whatever else is sent.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "heartbeat" }
+          },
+          "required": ["type"]
         }
       ]
     },
