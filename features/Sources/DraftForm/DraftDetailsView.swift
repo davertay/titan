@@ -45,7 +45,10 @@ public struct DraftDetailsView<Model: DraftFormModel>: View {
         shape.strokeBorder(isFocused ? Palette.needsYou : Palette.line)
       }
     }
-    .onAppear { isFocused = true }
+    .onAppear {
+      // Focus set while the click that opened the window is still being handled is ignored.
+      DispatchQueue.main.async { isFocused = true }
+    }
     .fileImporter(
       isPresented: $model.isChoosingAttachments,
       allowedContentTypes: [.item],
