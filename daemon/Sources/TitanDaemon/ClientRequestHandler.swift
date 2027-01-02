@@ -115,6 +115,8 @@ struct ClientRequestHandler: Sendable {
         case .text(let text): try await send(.update(.init(id: id, text: text)))
         }
       }
+    } catch AgentSessionError.daemonRestarting {
+      return .error(.init(id: id, code: .daemonRestarting, message: AgentSessionError.daemonRestarting.localizedDescription))
     } catch {
       return .error(.init(id: id, code: .turnFailed, message: error.localizedDescription))
     }

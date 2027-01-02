@@ -294,6 +294,75 @@ struct HostMessageSavingTests {
     await session.waitUntilEnded()
   }
 
+  @Test
+  func leavingSavesWhatArrivedAndTellsClientThatTurnCarriesOn() async throws {
+    let store = TestHostMessageStore()
+    var (session, messages) = try await runningSession(store)
+    var turn = try await session.send("hi").makeAsyncIterator()
+    #expect(await messages.next() == .command(promptCommand))
+    await session.receive(event(2, promptID, .textDelta(.init(text: "one"))), from: 1)
+
+    // The clock never moves, so nothing waits for the next batch.
+    await session.leave(reason: "Stopping")
+    #expect(store.batches == [[1, 2]])
+    #expect(try await turn.next() == .text("one"))
+    await #expect(throws: AgentSessionError.daemonRestarting) { try await turn.next() }
+    #expect(store.sessions == ["s1": testHostToken.hash])
+    #expect(await session.hasEnded == false)
+
+    while let message = await messages.next() { #expect(message == .acknowledgement(.init(seq: 2))) }
+    await session.receive(event(3, promptID, .textDelta(.init(text: "two"))), from: 1)
+    #expect(store.batches == [[1, 2]])
+    await #expect(throws: HostRefusal.daemonRestarting) { try await reconnect(session) }
+  }
+
+  @Test
+  func promptStillBeingSavedWhenSessionIsLeftCarriesOn() async throws {
+    let (commits, commit) = AsyncStream<Void>.makeStream()
+    let (started, start) = AsyncStream<Void>.makeStream()
+    let store = TestHostMessageStore(commitCommand: { command in
+      guard case .sendPrompt = command else { return }
+      start.yield()
+      _ = await commits.first { _ in true }
+    })
+    let (session, _) = try await runningSession(store)
+    let sending = Task { try await session.send("hi") }
+    _ = await started.first { _ in true }
+    await session.leave(reason: "Stopping")
+    commit.yield()
+    let turn = try await sending.value
+    await #expect(throws: AgentSessionError.daemonRestarting) { for try await _ in turn {} }
+    #expect(store.commands.last == promptCommand)
+  }
+
+  @Test
+  func leavingEndsSessionIfItsEventsCannotBeSaved() async throws {
+    struct DiskFull: Error {}
+    let (session, _) = try await runningSession(TestHostMessageStore(commit: { throw DiskFull() }))
+    let turn = try await session.send("hi")
+    await session.leave(reason: "Stopping")
+    let ended = AgentSessionError.ended(reason: "The daemon couldn't save the host's events.")
+    await #expect(throws: ended) { for try await _ in turn {} }
+  }
+
+  @Test
+  func leavingEndsSessionThatIsStillBeingSaved() async throws {
+    let (commits, commit) = AsyncStream<Void>.makeStream()
+    let (started, start) = AsyncStream<Void>.makeStream()
+    let store = TestHostMessageStore(commitSession: {
+      start.yield()
+      _ = await commits.first { _ in true }
+    })
+    let (session, starting) = try await startingSession(store)
+    _ = await started.first { _ in true }
+    async let left: Void = session.leave(reason: "Stopping")
+    while await !session.hasEnded { await Task.yield() }
+    commit.yield()
+    await #expect(throws: AgentSessionError.startFailed(reason: "Stopping")) { try await starting.value }
+    await left
+    #expect(store.sessions == [:])
+  }
+
   /// The first turn ended just before the daemon crashed, so its end wasn't saved.
   @Test
   func restoredSessionIsBusyWithItsNewestPrompt() async throws {
@@ -356,6 +425,13 @@ struct HostMessageSavingTests {
     _ = await iterator.next()
     await session.receive(event(1, startID, .sessionStarted), from: 1)
     return (session, iterator)
+  }
+
+  /// Like `startedSession`, but clients can have the session's ID.
+  private func runningSession(_ store: TestHostMessageStore) async throws -> (HostSession, AsyncStream<DaemonMessage>.Iterator) {
+    let (session, messages) = try await startedSession(store)
+    try await session.start { TestHostProcess() }
+    return (session, messages)
   }
 
   /// A session whose host has just started it, and the task that waits for the start to finish.

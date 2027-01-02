@@ -194,7 +194,7 @@ struct HostSessionTests {
 
   @Test
   func refusalReasonsFitInWebSocketClose() {
-    let refusals: [HostRefusal] = [.notRegistered, .wrongSession, .sessionEnded, .unsupportedVersion(.min)]
+    let refusals: [HostRefusal] = [.notRegistered, .wrongSession, .sessionEnded, .daemonRestarting, .unsupportedVersion(.min)]
     for refusal in refusals {
       #expect(refusal.reason.utf8.count <= 123)
     }

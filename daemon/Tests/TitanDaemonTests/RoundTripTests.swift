@@ -50,7 +50,7 @@ struct RoundTripTests {
     #expect(!argumentsAndEnvironment.contains(testToken.rawValue))
     #expect(!argumentsAndEnvironment.contains("TITAN_CLIENT_TOKEN"))
 
-    titand.signal(SIGTERM)
+    titand.signal(SIGINT)
     #expect(await titand.exitStatus() == 0)
     let log = titand.output().all
     #expect(log.contains(sessionID))
@@ -240,7 +240,7 @@ struct RoundTripTests {
     #expect(output.stderr.contains("(see the daemon's log): The host exited with code 3."))
     #expect(!output.all.contains("out of ink"))
 
-    titand.signal(SIGTERM)
+    titand.signal(SIGINT)
     #expect(await titand.exitStatus() == 0)
     let log = titand.output().all
     #expect(log.contains("out of ink"))
@@ -311,7 +311,7 @@ struct RoundTripTests {
     #expect(await titanctl.exitStatus() == 0)
     let sessionID = try #require(titanctl.output().stderr.wholeMatch(of: /Session: (\S+)\n/)?.1)
 
-    titand.signal(SIGTERM)
+    titand.signal(SIGINT)
     #expect(await titand.exitStatus() == 0)
     let lines = titand.output().stderr.split(separator: "\n")
     let problem = /src\/faulty-driver\.ts:\d+: the faulty driver got a prompt/
@@ -336,7 +336,7 @@ struct RoundTripTests {
     #expect(!output.all.contains("private-content"))
     let sessionID = try #require(output.stderr.firstMatch(of: /Session: (\S+)\n/)?.1)
 
-    titand.signal(SIGTERM)
+    titand.signal(SIGINT)
     #expect(await titand.exitStatus() == 0)
     let log = titand.output().all
     let diagnostic = try Regex(#"Host diagnostic at src/faulty-driver\.ts:\d+: Uncaught \#(type)"#)

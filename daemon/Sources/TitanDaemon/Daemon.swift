@@ -18,6 +18,8 @@ public struct Daemon: Service {
 
   private let database: DaemonDatabase
   private let restored: [HostSession]
+  private let sessions: RunningSessions
+  private let hostChannels = OpenHostChannels()
   private let services: [any Service]
   private let logger: Logger
 
@@ -74,6 +76,7 @@ public struct Daemon: Service {
     let sessions = RunningSessions(launcher: launcher, restored: restored)
     self.database = database
     self.restored = restored
+    self.sessions = sessions
     self.logger = logger
     let requests = UnansweredRequests()
     // Services stop in reverse order: clients stay connected until they have the errors of the turns that shutdown fails.
@@ -90,12 +93,21 @@ public struct Daemon: Service {
           logger: logger
         ),
         requests: requests,
+        hostChannels: hostChannels,
         logger: logger,
         onRunning: onRunning
       ),
       requests,
+      hostChannels,
       sessions,
     ]
+  }
+
+  /// Makes the coming shutdown leave the sessions and their hosts running, so that the next daemon can carry on with them.
+  /// Otherwise it ends every session and stops its host.
+  public func prepareToRestart() async {
+    hostChannels.prepareToRestart()
+    await sessions.prepareToRestart()
   }
 
   /// Runs until the surrounding service group shuts down.

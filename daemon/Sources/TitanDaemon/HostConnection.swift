@@ -76,7 +76,8 @@ struct HostConnection: Sendable {
     }
   }
 
-  /// Closes the connection once the session ends or another connection replaces this one. A normal close tells the host to exit.
+  /// Closes the connection once the session ends or is left to the next daemon, or another connection replaces this one.
+  /// A normal close tells the host to exit.
   private func send(_ messages: AsyncStream<DaemonMessage>, to outbound: WebSocketOutboundWriter) async {
     // Sending fails only once the connection is ending, which also ends `receive`.
     for await message in messages {
@@ -143,6 +144,7 @@ enum HostRefusal: Error, Hashable {
   case notRegistered
   case wrongSession
   case sessionEnded
+  case daemonRestarting
   case unsupportedVersion(Int)
 
   /// At most 123 bytes, the limit for a WebSocket close.
@@ -151,6 +153,7 @@ enum HostRefusal: Error, Hashable {
     case .notRegistered: "The first message wasn't a valid registration."
     case .wrongSession: "The session ID doesn't match the token."
     case .sessionEnded: "The session has ended."
+    case .daemonRestarting: "The daemon is restarting."
     case .unsupportedVersion(let version):
       "Host protocol version \(version) is unsupported. This daemon supports version \(HostProtocolConstants.protocolVersion)."
     }
@@ -159,7 +162,9 @@ enum HostRefusal: Error, Hashable {
   var closeCode: WebSocketErrorCode {
     switch self {
     case .notRegistered: .dataInconsistentWithMessage
-    case .wrongSession, .sessionEnded: .policyViolation
+    case .wrongSession: .policyViolation
+    case .sessionEnded: .normalClosure
+    case .daemonRestarting: .goingAway
     case .unsupportedVersion: WebSocketErrorCode(codeNumber: HostProtocolConstants.unsupportedVersionCloseCode)
     }
   }

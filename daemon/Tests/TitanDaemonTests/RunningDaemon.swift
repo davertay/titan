@@ -17,16 +17,18 @@ extension HostToken {
 
 /// Runs a daemon on a free port for the length of `body`, then shuts it down and waits for it to stop.
 /// Without a database file, uses a throwaway one.
+/// - Parameter isRestart: Whether the shutdown leaves the sessions to the next daemon.
 func withDaemon<Result: Sendable>(
   databaseFile: DatabaseFile? = nil,
   eventTypes: [any DaemonEvent.Type] = [],
   commandHandlers: [any CommandHandler] = [],
   hostTokens: any HostTokenStoring = InMemoryHostTokenStore(),
   launcher: any AgentSessionLaunching = FakeSessionLauncher(),
+  isRestart: Bool = false,
   logger: Logger = noOpLogger,
   _ body: (Int) async throws -> Result
 ) async throws -> Result {
-  try await withRunningDaemon(databaseFile: databaseFile, logger: logger) { settings, database, onRunning in
+  try await withRunningDaemon(databaseFile: databaseFile, isRestart: isRestart, logger: logger) { settings, database, onRunning in
     try Daemon(
       settings: settings,
       database: database,
@@ -59,6 +61,7 @@ func withDaemon<Result: Sendable>(
 /// `makeDaemon` must use the settings, database and callback it is given.
 private func withRunningDaemon<Result: Sendable>(
   databaseFile: DatabaseFile? = nil,
+  isRestart: Bool = false,
   logger: Logger,
   makeDaemon: (ConnectionSettings, DaemonDatabase, @escaping @Sendable (Int) async -> Void) throws -> Daemon,
   body: (Int) async throws -> Result
@@ -80,6 +83,7 @@ private func withRunningDaemon<Result: Sendable>(
 
   do {
     let result = try await body(port)
+    if isRestart { await daemon.prepareToRestart() }
     await group.triggerGracefulShutdown()
     try await running.value
     return result

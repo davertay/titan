@@ -27,21 +27,21 @@ final class RestartTests {
     try? FileManager.default.removeItem(at: folder)
   }
 
-  @Test
-  func hostFinishesTurnAfterDaemonIsKilled() async throws {
+  @Test(arguments: [SIGKILL, SIGTERM])
+  func hostFinishesTurnAfterDaemonRestarts(signal: Int32) async throws {
     let port = try freePort()
     let environment = environment(port: port, host: try compiledHost())
-    let killed = try await startTitand(port: port, environment: environment)
+    let stopped = try await startTitand(port: port, environment: environment)
     let words = (1...100).map { "word\($0) " }
     let firstClient = try await connect(to: port)
     let sessionID = try await firstClient.startSession()
-    let host = try #require(try childProcesses(of: killed.pid).first)
+    let host = try #require(try childProcesses(of: stopped.pid).first)
     defer { if processExists(host) { kill(host, SIGKILL) } }
     let hostToken = try #require(try run("/bin/ps", "-E", "-ww", "-o", "command=", "-p", "\(host)").firstMatch(of: /TITAN_HOST_TOKEN=(\S+)/)?.1)
     var reply = await firstClient.sendPrompt(words.joined(), sessionID: sessionID).makeAsyncIterator()
     for word in words.prefix(10) { #expect(try await reply.next() == word) }
-    killed.signal(SIGKILL)
-    #expect(await killed.exitStatus() == -SIGKILL)
+    stopped.signal(signal)
+    #expect(await stopped.exitStatus() == (signal == SIGKILL ? -SIGKILL : 0))
 
     let titand = try await startTitand(port: port, environment: environment)
     let client = try await connect(to: port)
@@ -63,10 +63,10 @@ final class RestartTests {
     #expect(contents.contains { $0.range(of: Data(sessionID.utf8)) != nil })
     #expect(contents.allSatisfy { $0.range(of: Data(hostToken.utf8)) == nil })
 
-    titand.signal(SIGTERM)
+    titand.signal(SIGINT)
     #expect(await titand.exitStatus() == 0)
     while processExists(host) { try await Task.sleep(for: .milliseconds(5)) }
-    let log = killed.output().all + titand.output().all
+    let log = stopped.output().all + titand.output().all
     #expect(log.contains("Host reconnected"))
     #expect(!log.contains(hostToken))
 
@@ -78,6 +78,34 @@ final class RestartTests {
     let events = try saved.events.map { try JSONDecoder().decode(HostEvent.self, from: Data($0.content.utf8)) }
     let end = HostEvent.turnEnd(.init(reason: .completed))
     #expect(events == [.sessionStarted] + words.map { .textDelta(.init(text: $0)) } + [end, .textDelta(.init(text: "again")), end])
+  }
+
+  @Test
+  func hostThatWasAwayDuringInterruptIsRefusedLater() async throws {
+    let port = try freePort()
+    let environment = environment(port: port, host: try compiledHost())
+    let killed = try await startTitand(port: port, environment: environment)
+    _ = try await connect(to: port).startSession()
+    let host = try #require(try childProcesses(of: killed.pid).first)
+    defer { if processExists(host) { kill(host, SIGKILL) } }
+    killed.signal(SIGKILL)
+    #expect(await killed.exitStatus() == -SIGKILL)
+    // A paused host can't redial. Pausing it any earlier would let its parent's exit kill it.
+    kill(host, SIGSTOP)
+
+    let interrupted = try await startTitand(port: port, environment: environment)
+    interrupted.signal(SIGINT)
+    #expect(await interrupted.exitStatus() == 0)
+    #expect(interrupted.output().all.contains("Waiting for the host of a restored session"))
+    #expect(processExists(host))
+    #expect(try savedRecords().sessions == [])
+
+    let titand = try await startTitand(port: port, environment: environment)
+    kill(host, SIGCONT)
+    while processExists(host) { try await Task.sleep(for: .milliseconds(5)) }
+    titand.signal(SIGINT)
+    #expect(await titand.exitStatus() == 0)
+    #expect(!titand.output().all.contains("restored session"))
   }
 
   @Test

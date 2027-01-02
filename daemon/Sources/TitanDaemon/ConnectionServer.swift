@@ -18,6 +18,7 @@ struct ConnectionServer: Service {
   let connections: any ConnectionCounting
   let clientHandler: ClientRequestHandler
   let requests: UnansweredRequests
+  let hostChannels: OpenHostChannels
   let logger: Logger
   let onRunning: @Sendable (Int) async -> Void
 
@@ -59,6 +60,10 @@ struct ConnectionServer: Service {
     case .client:
       return upgrade(channel, for: .client) { inbound, outbound in try await serveClient(inbound, outbound) }
     case .host(let session, let token):
+      guard hostChannels.add(channel) else {
+        try await RefusedUpgradeHandler.install(on: channel, status: .serviceUnavailable)
+        return .dontUpgrade
+      }
       let connection = HostConnection(
         session: session,
         token: token,

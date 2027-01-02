@@ -26,7 +26,7 @@ actor HostSession: AgentSession {
     case open(id: Int, messages: AsyncStream<DaemonMessage>.Continuation)
     /// The session is waiting for its host to come back.
     case lost(id: Int, limit: Task<Void, any Error>)
-    /// The session's end closed it.
+    /// The session has ended, or is left to the next daemon.
     case closed
   }
 
@@ -41,6 +41,8 @@ actor HostSession: AgentSession {
   private let onEnd: @Sendable () -> Void
   private let starting = AsyncThrowingStream<Never, any Error>.makeStream()
   private var state = State.waitingForHost
+  /// Whether a client can have the session's ID. The session is saved by then.
+  private var isStarted = false
   private var connection = Connection.awaited
   private var connectionCount = 0
   /// Saved commands without a saved final event, oldest first. A reconnected host gets them all again.
@@ -82,6 +84,7 @@ actor HostSession: AgentSession {
     self.logger = logger
     self.onEnd = onEnd
     if let saved {
+      isStarted = true
       lastSeq = saved.lastSeq
       lastSavedSeq = saved.lastSeq
       unfinishedCommands = saved.unfinishedCommands
@@ -123,7 +126,25 @@ actor HostSession: AgentSession {
     let command = DaemonMessage.Command(id: uuid().uuidString, command: .sendPrompt(.init(text: prompt)))
     state = .runningTurn(commandID: command.id, continuation)
     await issue(command)
+    // The daemon began to restart before the prompt was saved.
+    if isLeft { continuation.finish(throwing: AgentSessionError.daemonRestarting) }
     return events
+  }
+
+  func leave(reason: String) async {
+    if !isStarted { end(reason: reason) }
+    if !hasEnded {
+      logger.info("Leaving a session to the next daemon")
+      closeConnection()
+      connection = .closed
+      saving?.cancel()
+      await saving?.value
+    }
+    // Saving can fail, and the host can exit meanwhile.
+    if hasEnded { return await waitUntilEnded() }
+    if case .runningTurn(let commandID, let turn) = state, unfinishedCommands.contains(where: { $0.id == commandID }) {
+      turn?.finish(throwing: AgentSessionError.daemonRestarting)
+    }
   }
 
   func waitUntilEnded() async {
@@ -142,6 +163,7 @@ actor HostSession: AgentSession {
       self.recording = recording
       do {
         try await recording.value
+        isStarted = true
       } catch {
         logger.error("Can't save a session", metadata: ["reason": "\(error.localizedDescription)"])
         end(reason: "The daemon couldn't save the session.")
@@ -173,6 +195,7 @@ actor HostSession: AgentSession {
     }
     guard registration.sessionId == id else { throw .wrongSession }
     if hasEnded { throw .sessionEnded }
+    if isLeft { throw .daemonRestarting }
     closeConnection()
     connectionCount += 1
     let connectionID = connectionCount
@@ -279,6 +302,10 @@ actor HostSession: AgentSession {
 
   var hasEnded: Bool {
     if case .ended = state { true } else { false }
+  }
+
+  private var isLeft: Bool {
+    if case .closed = connection { !hasEnded } else { false }
   }
 
   private func closeConnection() {
