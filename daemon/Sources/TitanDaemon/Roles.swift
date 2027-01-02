@@ -19,15 +19,11 @@ protocol HostTokenStoring: Sendable {
   func session(for token: HostToken) -> HostSession?
 }
 
-/// Cancelling the calling task stops none of these.
+/// `HostMessageStore` documents what each method must do.
 protocol HostMessageSaving: Sendable {
-  /// Returns once the session is committed, which lets a restarted daemon restore it.
   func saveSession(id: String, tokenHash: HostTokenHash) async throws
-  /// Returns once the session and its unfinished commands are gone. Does nothing if they weren't saved.
   func removeSession(id: String) async throws
-  /// Returns once the command is committed. It stays saved until its final event is.
   func save(_ command: DaemonMessage.Command, sessionID: String) async throws
-  /// Returns once all of the events are committed. If this throws, none are saved.
   func save(_ events: [HostMessage.Event], sessionID: String) async throws
 }
 
