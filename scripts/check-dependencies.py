@@ -9,6 +9,11 @@ from pathlib import Path
 
 MANIFESTS = tuple(Path(package, "Package.swift") for package in ("core", "daemon", "features"))
 WORKSPACE_LOCK = Path("titan.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved")
+RESOLVE_HINT = (
+    "Run `make resolve` to refresh the Swift lockfiles. If a shared test-only dependency still lags, "
+    "raise its from: minimum in daemon/Package.swift or features/Package.swift to match core/Package.swift "
+    "and run `make resolve` again."
+)
 SWIFT_COMMENT_OR_STRING = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.DOTALL)
 PACKAGE_URL = re.compile(r'\.package\s*\(\s*(?:name\s*:\s*"[^"]+"\s*,\s*)?url\s*:\s*"([^"]+)"\s*,')
 PACKAGE_REQUIREMENT = re.compile(r'\s*(\w+)\s*:\s*"([^"]+)"\s*[,)]')
@@ -100,7 +105,6 @@ def resolved_pins(root, path):
 
 def check_resolved(root, manifests):
     seen = {}
-    revisions = {}
     paths = {path.with_suffix(".resolved"): requirements for path, requirements in manifests.items()}
     paths[WORKSPACE_LOCK] = {}
     for path, requirements in paths.items():
@@ -108,14 +112,15 @@ def check_resolved(root, manifests):
             continue
         pins = resolved_pins(root, path)
         for identity, (version, revision) in pins.items():
-            kind, value = ("revision", revision) if version is None else ("version", version)
-            first_path, first_kind, first_value = seen.setdefault(identity, (path, kind, value))
-            if (kind, value) != (first_kind, first_value):
-                yield f"{path}: {identity} resolves to {kind} {value}, but {first_path} has {first_kind} {first_value}"
-            if version is not None and revision is not None:
-                first_path, first_revision = revisions.setdefault(identity, (path, revision))
-                if revision != first_revision:
-                    yield f"{path}: {identity} resolves to revision {revision}, but {first_path} has revision {first_revision}"
+            first_path, first_version, first_revision = seen.setdefault(identity, (path, version, revision))
+            if version != first_version:
+                actual = f"version {version}" if version is not None else "no version"
+                expected = f"version {first_version}" if first_version is not None else "no version"
+                yield f"{path}: {identity} resolves to {actual}, but {first_path} has {expected}"
+            elif revision is not None and first_revision is not None and revision != first_revision:
+                yield f"{path}: {identity} resolves to revision {revision}, but {first_path} has revision {first_revision}"
+            elif first_revision is None and revision is not None:
+                seen[identity] = (path, version, revision)
         for url, (requirement, exact) in requirements.items():
             if requirement != "exact":
                 continue
@@ -155,10 +160,19 @@ def main():
     failed = False
     try:
         manifests = {path: manifest_requirements(root, path) for path in MANIFESTS}
-        for check in (check_shared_requirements(manifests), check_resolved(root, manifests), check_bun(root)):
+        checks = (
+            (check_shared_requirements(manifests), None),
+            (check_resolved(root, manifests), RESOLVE_HINT),
+            (check_bun(root), None),
+        )
+        for check, hint in checks:
+            has_errors = False
             for problem in check:
                 print(f"error: {problem}", file=sys.stderr)
-                failed = True
+                has_errors = True
+            if has_errors and hint:
+                print(f"hint: {hint}", file=sys.stderr)
+            failed |= has_errors
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         failed = True

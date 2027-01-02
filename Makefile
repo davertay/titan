@@ -1,8 +1,9 @@
-.PHONY: help check-tools check-dependencies build app daemon host test test-app test-core test-daemon test-host test-scripts run-daemon lint format protocol screenshot
+.PHONY: help check-tools check-dependencies resolve build app daemon host test test-app test-core test-daemon test-host test-scripts run-daemon lint format protocol screenshot
 
 help:
 	@echo "make check-tools - check that installed tools match the pinned versions"
 	@echo "make check-dependencies - check Swift package pins and Bun typings"
+	@echo "make resolve - refresh the Swift package and Xcode lockfiles"
 	@echo "make build - build the app, daemon and host"
 	@echo "make app - build the Xcode app"
 	@echo "make daemon - build titand and titanctl"
@@ -24,6 +25,14 @@ check-tools:
 
 check-dependencies:
 	./scripts/check-dependencies.py
+
+resolve:
+	cd core && swift package resolve
+	cd daemon && swift package resolve
+	cd features && swift package resolve
+	xcodebuild -resolvePackageDependencies \
+		-project titan.xcodeproj \
+		-scheme titan
 
 build: app daemon host
 

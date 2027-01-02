@@ -57,6 +57,7 @@ let package = Package(name: "{package}", dependencies: [
         if not errors:
             self.assertEqual(result.stderr, "")
         self.assertEqual(result.stdout, "")
+        return result.stderr
 
     def test_current_convention_and_url_normalization(self):
         self.check()
@@ -98,8 +99,22 @@ let package = Package(name: "{package}", dependencies: [
         for path in ("daemon/Package.resolved", "features/Package.resolved", WORKSPACE_LOCK):
             with self.subTest(path=path):
                 self.write_lock(path, version="1.13.0")
-                self.check(f"{path}: shared resolves to version 1.13.0, but core/Package.resolved has version 1.12.0")
+                self.check(
+                    f"{path}: shared resolves to version 1.13.0, but core/Package.resolved has version 1.12.0",
+                    "Run `make resolve`",
+                )
                 self.write_lock(path, version="1.12.0")
+
+    def test_version_drift_does_not_also_report_revision_drift(self):
+        self.write_lock("core/Package.resolved", version="1.12.0", revision="first")
+        for state, actual in (({"version": "1.13.0"}, "version 1.13.0"), ({}, "no version")):
+            with self.subTest(state=state):
+                self.write_lock(WORKSPACE_LOCK, **state, revision="second")
+                errors = self.check(
+                    f"{WORKSPACE_LOCK}: shared resolves to {actual}, but core/Package.resolved has version 1.12.0",
+                    "raise its from: minimum in daemon/Package.swift or features/Package.swift",
+                )
+                self.assertEqual(errors.count("error: "), 1)
 
     def test_revision_drift_without_version(self):
         self.write_lock(WORKSPACE_LOCK, revision="old")
@@ -113,11 +128,14 @@ let package = Package(name: "{package}", dependencies: [
         self.write_lock("features/Package.resolved", version="1.12.0", revision="first")
         self.check()
         self.write_lock("features/Package.resolved", version="1.12.0", revision="second")
-        self.check("features/Package.resolved: shared resolves to revision second, but daemon/Package.resolved has revision first")
+        self.check(
+            "features/Package.resolved: shared resolves to revision second, but daemon/Package.resolved has revision first",
+            "Run `make resolve`",
+        )
 
     def test_lock_must_match_exact_pin(self):
         self.write_manifest("core", "exact", "1.13.0")
-        self.check("core/Package.resolved: shared is resolved to version 1.12.0", "requires exact: '1.13.0'")
+        self.check("core/Package.resolved: shared is resolved to version 1.12.0", "requires exact: '1.13.0'", "Run `make resolve`")
 
     def test_missing_locks_are_optional(self):
         for path in self.root.rglob("Package.resolved"):
