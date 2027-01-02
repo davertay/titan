@@ -26,7 +26,8 @@ struct ReposField: View {
       Text(model.reposHint)
         .font(.system(size: 13))
         .foregroundStyle(Palette.mute)
-        .fixedSize(horizontal: false, vertical: true)
+        // A change in height would move the popover while the user is clicking in it.
+        .lineLimit(2, reservesSpace: true)
     }
   }
 
