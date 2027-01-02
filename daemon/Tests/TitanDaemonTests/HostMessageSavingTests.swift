@@ -36,15 +36,11 @@ struct HostMessageSavingTests {
 
   @Test
   func acknowledgesNothingBeforeCommit() async throws {
-    let (commits, commit) = AsyncStream<Void>.makeStream()
-    let (started, start) = AsyncStream<Void>.makeStream()
-    let store = TestHostMessageStore {
-      start.yield()
-      _ = await commits.first { _ in true }
-    }
+    let gate = CommitGate()
+    let store = TestHostMessageStore { await gate.hold() }
     var (session, messages) = try await startedSession(store)
     await clock.advance(by: HostSession.saveInterval)
-    _ = await started.first { _ in true }
+    await gate.waitUntilHeld()
 
     // The command overtakes the acknowledgement, which is still waiting for the commit.
     _ = try await session.send("hi")
@@ -53,13 +49,13 @@ struct HostMessageSavingTests {
       Issue.record("Acknowledged before the commit")
       return
     }
-    commit.yield()
+    gate.release()
     #expect(await messages.nextAcknowledgement() == 1)
     #expect(store.batches == [[1]])
 
     await clock.advance(by: HostSession.saveInterval)
-    _ = await started.first { _ in true }
-    commit.yield()
+    await gate.waitUntilHeld()
+    gate.release()
     #expect(await messages.nextAcknowledgement() == 2)
     #expect(store.batches == [[1], [2]])
   }
@@ -150,22 +146,19 @@ struct HostMessageSavingTests {
 
   @Test
   func savesCommandBeforeSendingIt() async throws {
-    let (commits, commit) = AsyncStream<Void>.makeStream()
-    let (started, start) = AsyncStream<Void>.makeStream()
+    let gate = CommitGate()
     let store = TestHostMessageStore(commitCommand: { command in
-      guard case .sendPrompt = command else { return }
-      start.yield()
-      _ = await commits.first { _ in true }
+      if case .sendPrompt = command { await gate.hold() }
     })
     var (session, messages) = try await startedSession(store)
     let sending = Task { [session] in try await session.send("hi") }
-    _ = await started.first { _ in true }
+    await gate.waitUntilHeld()
 
     await #expect(throws: AgentSessionError.busy) { try await session.send("again") }
     // The acknowledgement overtakes the command, which is still waiting for the commit.
     await clock.advance(by: HostSession.saveInterval)
     #expect(await messages.next() == .acknowledgement(.init(seq: 1)))
-    commit.yield()
+    gate.release()
     _ = try await sending.value
     #expect(await messages.next() == .command(promptCommand))
     #expect(store.commands.map(\.id) == [startID, promptID])
@@ -173,21 +166,18 @@ struct HostMessageSavingTests {
 
   @Test
   func commandSavedDuringReconnectIsSentOnce() async throws {
-    let (commits, commit) = AsyncStream<Void>.makeStream()
-    let (started, start) = AsyncStream<Void>.makeStream()
+    let gate = CommitGate()
     let store = TestHostMessageStore(commitCommand: { command in
-      guard case .sendPrompt = command else { return }
-      start.yield()
-      _ = await commits.first { _ in true }
+      if case .sendPrompt = command { await gate.hold() }
     })
     var (session, messages) = try await startedSession(store)
     await clock.advance(by: HostSession.saveInterval)
     #expect(await messages.nextAcknowledgement() == 1)
     let sending = Task { [session] in try await session.send("hi") }
-    _ = await started.first { _ in true }
+    await gate.waitUntilHeld()
 
     var newMessages = try await reconnect(session)
-    commit.yield()
+    gate.release()
     _ = try await sending.value
     await session.end(reason: "Out of ink")
     #expect(await newMessages.next() == .resume(.init(seq: 1)))
@@ -250,16 +240,12 @@ struct HostMessageSavingTests {
 
   @Test
   func startWaitsUntilSessionIsSaved() async throws {
-    let (commits, commit) = AsyncStream<Void>.makeStream()
-    let (started, start) = AsyncStream<Void>.makeStream()
-    let store = TestHostMessageStore(commitSession: {
-      start.yield()
-      _ = await commits.first { _ in true }
-    })
+    let gate = CommitGate()
+    let store = TestHostMessageStore(commitSession: { await gate.hold() })
     let (session, starting) = try await startingSession(store)
-    _ = await started.first { _ in true }
+    await gate.waitUntilHeld()
     #expect(store.sessions == [:])
-    commit.yield()
+    gate.release()
     try await starting.value
     #expect(store.sessions == ["s1": testHostToken.hash])
 
@@ -270,16 +256,12 @@ struct HostMessageSavingTests {
 
   @Test
   func sessionThatEndsWhileBeingSavedIsRemoved() async throws {
-    let (commits, commit) = AsyncStream<Void>.makeStream()
-    let (started, start) = AsyncStream<Void>.makeStream()
-    let store = TestHostMessageStore(commitSession: {
-      start.yield()
-      _ = await commits.first { _ in true }
-    })
+    let gate = CommitGate()
+    let store = TestHostMessageStore(commitSession: { await gate.hold() })
     let (session, starting) = try await startingSession(store)
-    _ = await started.first { _ in true }
+    await gate.waitUntilHeld()
     await session.end(reason: "Out of ink")
-    commit.yield()
+    gate.release()
     await #expect(throws: AgentSessionError.startFailed(reason: "Out of ink")) { try await starting.value }
     await session.waitUntilEnded()
     #expect(store.sessions == [:])
@@ -318,18 +300,15 @@ struct HostMessageSavingTests {
 
   @Test
   func promptStillBeingSavedWhenSessionIsLeftCarriesOn() async throws {
-    let (commits, commit) = AsyncStream<Void>.makeStream()
-    let (started, start) = AsyncStream<Void>.makeStream()
+    let gate = CommitGate()
     let store = TestHostMessageStore(commitCommand: { command in
-      guard case .sendPrompt = command else { return }
-      start.yield()
-      _ = await commits.first { _ in true }
+      if case .sendPrompt = command { await gate.hold() }
     })
     let (session, _) = try await runningSession(store)
     let sending = Task { try await session.send("hi") }
-    _ = await started.first { _ in true }
+    await gate.waitUntilHeld()
     await session.leave(reason: "Stopping")
-    commit.yield()
+    gate.release()
     let turn = try await sending.value
     await #expect(throws: AgentSessionError.daemonRestarting) { for try await _ in turn {} }
     #expect(store.commands.last == promptCommand)
@@ -347,17 +326,13 @@ struct HostMessageSavingTests {
 
   @Test
   func leavingEndsSessionThatIsStillBeingSaved() async throws {
-    let (commits, commit) = AsyncStream<Void>.makeStream()
-    let (started, start) = AsyncStream<Void>.makeStream()
-    let store = TestHostMessageStore(commitSession: {
-      start.yield()
-      _ = await commits.first { _ in true }
-    })
+    let gate = CommitGate()
+    let store = TestHostMessageStore(commitSession: { await gate.hold() })
     let (session, starting) = try await startingSession(store)
-    _ = await started.first { _ in true }
+    await gate.waitUntilHeld()
     async let left: Void = session.leave(reason: "Stopping")
     while await !session.hasEnded { await Task.yield() }
-    commit.yield()
+    gate.release()
     await #expect(throws: AgentSessionError.startFailed(reason: "Stopping")) { try await starting.value }
     await left
     #expect(store.sessions == [:])

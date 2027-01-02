@@ -52,3 +52,24 @@ final class TestHostMessageStore: HostMessageSaving {
     saved.withLock { $0.append(events) }
   }
 }
+
+/// Holds up a save until the test releases it. Call `hold()` from one of the store's closures.
+///
+/// Each release lets one save through, and each wait is for one save, so a gate can be used again.
+struct CommitGate {
+  private let holds = AsyncStream<Void>.makeStream()
+  private let releases = AsyncStream<Void>.makeStream()
+
+  func hold() async {
+    holds.continuation.yield()
+    _ = await releases.stream.first { _ in true }
+  }
+
+  func waitUntilHeld() async {
+    _ = await holds.stream.first { _ in true }
+  }
+
+  func release() {
+    releases.continuation.yield()
+  }
+}
