@@ -47,8 +47,5 @@ struct ReposField: View {
     .frame(width: 260)
     .frame(maxHeight: 240)
     .foregroundStyle(Palette.ink)
-    .focusable()
-    .focusEffectDisabled()
-    .onExitCommand { model.isShowingRepos = false }
   }
 }
