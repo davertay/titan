@@ -47,6 +47,7 @@ let package = Package(
         .product(name: "IssueReporting", package: "xctest-dynamic-overlay"),
         .product(name: "JSONCoding", package: "core"),
         .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "WorkflowDatabase", package: "core"),
       ]
     ),
     .testTarget(
@@ -60,6 +61,7 @@ let package = Package(
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "JSONCoding", package: "core"),
         .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "WorkflowDatabase", package: "core"),
       ]
     ),
 
@@ -80,6 +82,7 @@ let package = Package(
         .product(name: "NIOHTTP1", package: "swift-nio"),
         .product(name: "NIOWebSocket", package: "swift-nio"),
         .product(name: "ServiceLifecycle", package: "swift-service-lifecycle"),
+        .product(name: "WorkflowDatabase", package: "core"),
       ]
     ),
     .executableTarget(
@@ -113,6 +116,7 @@ let package = Package(
         .product(name: "ClientProtocol", package: "core"),
         .product(name: "CustomDump", package: "swift-custom-dump"),
         .product(name: "DaemonEvents", package: "core"),
+        .product(name: "DaemonSync", package: "core"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "JSONCoding", package: "core"),
         .product(name: "SQLiteData", package: "sqlite-data"),

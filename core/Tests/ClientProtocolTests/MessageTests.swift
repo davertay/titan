@@ -19,6 +19,12 @@ struct MessageTests {
       .command(.init(id: "c1", command: .featureCommand(.init(name: "note.add", content: ["type": "x", "list": [1, nil]]))))
     ),
     (#"{"command":{"type":"later"},"id":"c1","type":"command"}"#, .command(.init(id: "c1", command: .featureCommand(.init(name: "later", content: nil))))),
+    (#"{"id":"s1","type":"subscribe"}"#, .subscribe(.init(id: "s1", position: nil))),
+    (
+      #"{"id":"s1","position":{"logId":"a","sequence":7},"type":"subscribe"}"#,
+      .subscribe(.init(id: "s1", position: LogPosition(logID: "a", sequence: 7)))
+    ),
+    (#"{"id":"s1","type":"unsubscribe"}"#, .unsubscribe(.init(id: "s1"))),
     (#"{"id":"c1","type":"later"}"#, .unknown(type: "later", id: "c1")),
     (#"{"type":"later"}"#, .unknown(type: "later", id: nil)),
   ])
@@ -34,9 +40,21 @@ struct MessageTests {
     ),
     (#"{"id":"c1","result":{"sessionId":"s1","type":"sessionStarted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .sessionStarted(.init(sessionID: "s1"))))),
     (#"{"id":"c1","result":{"type":"turnCompleted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .turnCompleted))),
-    (#"{"id":"c1","result":{"content":{"id":1},"type":"commandAccepted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .commandAccepted(["id": 1])))),
-    (#"{"id":"c1","result":{"content":null,"type":"commandAccepted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .commandAccepted(nil)))),
+    (#"{"id":"c1","result":{"content":{"id":1},"type":"commandAccepted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .commandAccepted(.init(result: ["id": 1], lastEvent: nil))))),
+    (#"{"id":"c1","result":{"content":null,"type":"commandAccepted"},"type":"reply"}"#, .reply(.init(id: "c1", result: .commandAccepted(.init(result: nil, lastEvent: nil))))),
+    (
+      #"{"id":"c1","result":{"content":{"id":1},"lastEvent":7,"type":"commandAccepted"},"type":"reply"}"#,
+      .reply(.init(id: "c1", result: .commandAccepted(.init(result: ["id": 1], lastEvent: 7))))
+    ),
     (#"{"id":"c1","text":"hi","type":"update"}"#, .update(.init(id: "c1", text: "hi"))),
+    (
+      #"{"id":"s1","start":{"logId":"a","sequence":7},"type":"subscribed"}"#,
+      .subscribed(.init(id: "s1", start: LogPosition(logID: "a", sequence: 7)))
+    ),
+    (
+      #"{"event":{"name":"note.added","payload":"{\"b\":1, \"a\":1.0}","sequence":8},"id":"s1","type":"event"}"#,
+      .event(.init(id: "s1", event: LoggedEvent(sequence: 8, name: "note.added", payload: #"{"b":1, "a":1.0}"#)))
+    ),
     (#"{"id":"q1","result":{"type":"later"},"type":"reply"}"#, .reply(.init(id: "q1", result: .unknown(type: "later")))),
     (#"{"code":"unsupported","id":"q1","message":"No","type":"error"}"#, .error(.init(id: "q1", code: .unsupported, message: "No"))),
     (#"{"code":"later","message":"No","type":"error"}"#, .error(.init(id: nil, code: ErrorCode(rawValue: "later"), message: "No"))),

@@ -4,6 +4,8 @@ import JSONCoding
 public enum ClientReply: Codable, Hashable, Sendable {
   case update(Update)
   case reply(Reply)
+  case subscribed(Subscribed)
+  case event(Event)
   /// The connection stays open.
   case error(Failure)
   /// A `type` this version doesn't know.
@@ -30,6 +32,29 @@ public enum ClientReply: Codable, Hashable, Sendable {
     }
   }
 
+  /// The first answer to a subscription.
+  public struct Subscribed: Codable, Hashable, Sendable {
+    public var id: String
+    /// The position the client sent, if this log has it. Otherwise the beginning of this log, and the client's copy is no longer good.
+    public var start: LogPosition
+
+    public init(id: String, start: LogPosition) {
+      self.id = id
+      self.start = start
+    }
+  }
+
+  /// The next event of a subscription.
+  public struct Event: Codable, Hashable, Sendable {
+    public var id: String
+    public var event: LoggedEvent
+
+    public init(id: String, event: LoggedEvent) {
+      self.id = id
+      self.event = event
+    }
+  }
+
   public struct Failure: Codable, Hashable, Sendable {
     /// `nil` if the daemon couldn't read the request's id.
     public var id: String?
@@ -52,6 +77,8 @@ public enum ClientReply: Codable, Hashable, Sendable {
     switch try container.decode(String.self, forKey: .type) {
     case "update": self = .update(try Update(from: decoder))
     case "reply": self = .reply(try Reply(from: decoder))
+    case "subscribed": self = .subscribed(try Subscribed(from: decoder))
+    case "event": self = .event(try Event(from: decoder))
     case "error": self = .error(try Failure(from: decoder))
     case let type: self = .unknown(type: type)
     }
@@ -66,6 +93,12 @@ public enum ClientReply: Codable, Hashable, Sendable {
     case .reply(let reply):
       try container.encode("reply", forKey: .type)
       try reply.encode(to: encoder)
+    case .subscribed(let subscribed):
+      try container.encode("subscribed", forKey: .type)
+      try subscribed.encode(to: encoder)
+    case .event(let event):
+      try container.encode("event", forKey: .type)
+      try event.encode(to: encoder)
     case .error(let failure):
       try container.encode("error", forKey: .type)
       try failure.encode(to: encoder)
@@ -102,6 +135,8 @@ public struct ErrorCode: RawRepresentable, Codable, Hashable, Sendable {
   public static let reusedID = Self(rawValue: "reusedId")
   /// A feature's command with this ID already ran, but its saved result can't be read. Sending it with a new ID does the work again.
   public static let unreadableResult = Self(rawValue: "unreadableResult")
+  /// The daemon couldn't read its event log. Events may have been sent before that.
+  public static let subscriptionFailed = Self(rawValue: "subscriptionFailed")
 }
 
 public enum RequestResult: Codable, Hashable, Sendable {
@@ -109,12 +144,11 @@ public enum RequestResult: Codable, Hashable, Sendable {
   case sessionStarted(SessionStarted)
   case turnCompleted
   /// The result of a feature's command.
-  case commandAccepted(JSONValue)
+  case commandAccepted(CommandAccepted<JSONValue>)
   case unknown(type: String)
 
   private enum CodingKeys: String, CodingKey {
     case type
-    case content
   }
 
   public init(from decoder: any Decoder) throws {
@@ -123,7 +157,7 @@ public enum RequestResult: Codable, Hashable, Sendable {
     case "status": self = .status(try DaemonStatus(from: decoder))
     case "sessionStarted": self = .sessionStarted(try SessionStarted(from: decoder))
     case "turnCompleted": self = .turnCompleted
-    case "commandAccepted": self = .commandAccepted(try container.decode(JSONValue.self, forKey: .content))
+    case "commandAccepted": self = .commandAccepted(try CommandAccepted(from: decoder))
     case let type: self = .unknown(type: type)
     }
   }
@@ -139,9 +173,9 @@ public enum RequestResult: Codable, Hashable, Sendable {
       try session.encode(to: encoder)
     case .turnCompleted:
       try container.encode("turnCompleted", forKey: .type)
-    case .commandAccepted(let result):
+    case .commandAccepted(let accepted):
       try container.encode("commandAccepted", forKey: .type)
-      try container.encode(result, forKey: .content)
+      try accepted.encode(to: encoder)
     case .unknown(let type):
       try container.encode(type, forKey: .type)
     }
@@ -159,6 +193,25 @@ public struct SessionStarted: Codable, Hashable, Sendable {
     case sessionID = "sessionId"
   }
 }
+
+public struct CommandAccepted<Result: Codable & Sendable>: Codable, Sendable {
+  public var result: Result
+  /// The sequence number of the last event that the command appended. `nil` if it appended none.
+  public var lastEvent: Int?
+
+  public init(result: Result, lastEvent: Int?) {
+    self.result = result
+    self.lastEvent = lastEvent
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case result = "content"
+    case lastEvent
+  }
+}
+
+extension CommandAccepted: Equatable where Result: Equatable {}
+extension CommandAccepted: Hashable where Result: Hashable {}
 
 public struct DaemonStatus: Codable, Hashable, Sendable {
   public var version: String

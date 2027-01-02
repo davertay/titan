@@ -8,6 +8,8 @@ import SQLiteData
 public final class EventTransaction {
   public let db: Database
   private let listedTypes: Set<ObjectIdentifier>
+  /// The sequence number of the last event appended and not undone.
+  private(set) var lastEvent: Int?
   private(set) var failure: (any Error)?
   private(set) var workAfterCommit: [@Sendable () -> Void] = []
 
@@ -32,6 +34,7 @@ public final class EventTransaction {
         EventRecord.Draft(name: Event.name, payload: String(decoding: payload, as: UTF8.self), createdAt: now)
       }
       .execute(db)
+      lastEvent = Int(db.lastInsertedRowID)
       try event.apply(to: db)
     } catch {
       if let error = error as? EventLogError { reportIssue(error.localizedDescription) }
@@ -48,8 +51,9 @@ public final class EventTransaction {
     workAfterCommit.append(work)
   }
 
-  /// If `body` throws, undoes its changes and forgets its work, but leaves the transaction open.
+  /// If `body` throws, undoes its changes and forgets its events and work, but leaves the transaction open.
   func undoingOnError<Result>(_ body: () throws -> Result) throws -> Result {
+    let earlierEvent = lastEvent
     let earlierWork = workAfterCommit
     var result: Result?
     do {
@@ -58,6 +62,7 @@ public final class EventTransaction {
         return .commit
       }
     } catch {
+      lastEvent = earlierEvent
       workAfterCommit = earlierWork
       throw error
     }

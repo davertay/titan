@@ -76,6 +76,8 @@ struct ConnectionServerTests {
         }
       others.forEach { $0.resume() }
       try await waitForCounts(clients: 2, hosts: 1, from: client)
+      // The daemon counts a connection before URLSession has finished opening it, and closing it that early sends no close.
+      for other in others { try await other.waitForPong() }
       others.forEach { $0.cancel(with: .normalClosure, reason: nil) }
       try await waitForCounts(clients: 1, hosts: 0, from: client)
     }
@@ -212,5 +214,15 @@ struct ConnectionServerTests {
     try await task.send(.string(request))
     guard case .string(let text) = try await task.receive() else { throw URLError(.cannotParseResponse) }
     return try JSONDecoder().decode(ClientReply.self, from: Data(text.utf8))
+  }
+}
+
+extension URLSessionWebSocketTask {
+  fileprivate func waitForPong() async throws {
+    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+      sendPing { error in
+        if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+      }
+    }
   }
 }

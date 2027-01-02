@@ -1,4 +1,5 @@
 import ClientProtocol
+import DaemonStore
 import Foundation
 import HostProtocol
 import Hummingbird
@@ -22,6 +23,7 @@ struct ConnectionServer: Service {
   let clientHandler: ClientRequestHandler
   let requests: UnansweredRequests
   let hostChannels: OpenHostChannels
+  let eventLog: EventLog
   let logger: Logger
   let onRunning: @Sendable (Int) async -> Void
 
@@ -61,7 +63,14 @@ struct ConnectionServer: Service {
       try await RefusedUpgradeHandler.install(on: channel, status: status)
       return .dontUpgrade
     case .client:
-      return upgrade(channel, for: .client) { inbound, outbound in try await serveClient(inbound, outbound) }
+      let connection = ClientConnection(
+        handler: clientHandler,
+        requests: requests,
+        eventLog: eventLog,
+        maxMessageSize: Self.maxClientMessageSize,
+        logger: logger
+      )
+      return upgrade(channel, for: .client) { inbound, outbound in try await connection.serve(inbound, outbound) }
     case .host(let session, let token):
       guard hostChannels.add(channel) else {
         try await RefusedUpgradeHandler.install(on: channel, status: .serviceUnavailable)
@@ -96,28 +105,6 @@ struct ConnectionServer: Service {
   /// Hummingbird's own timeout doesn't start until `serve` returns, which a peer that never answers the close prevents.
   private func closeAfterTimeout(_ channel: any Channel) {
     channel.eventLoop.scheduleTask(in: .seconds(Self.closeTimeoutSeconds)) { channel.close(promise: nil) }
-  }
-
-  /// Handles requests side by side, so that a long turn doesn't hold up the others.
-  private func serveClient(_ inbound: WebSocketInboundStream, _ outbound: WebSocketOutboundWriter) async throws {
-    let send: ClientRequestHandler.Send = { reply in
-      let data = try JSONEncoder().encode(reply)
-      try await outbound.write(.text(String(decoding: data, as: UTF8.self)))
-    }
-    try await withThrowingDiscardingTaskGroup { group in
-      for try await message in inbound.messages(maxSize: Self.maxClientMessageSize) {
-        group.addTask {
-          await requests.answer {
-            // Sending fails only once the connection is ending, which also ends the loop.
-            switch message {
-            case .text(let text): try? await clientHandler.handle(text, send: send)
-            case .binary: try? await send(.error(.init(id: nil, code: .invalid, message: "Send messages as text frames.")))
-            }
-          }
-        }
-      }
-      group.cancelAll()
-    }
   }
 
   /// Answers requests that don't ask for a WebSocket.

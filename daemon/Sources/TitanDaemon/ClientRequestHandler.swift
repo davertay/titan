@@ -1,7 +1,6 @@
 import ClientProtocol
 import DaemonEvents
 import DaemonStore
-import Foundation
 import Logging
 
 struct ClientRequestHandler: Sendable {
@@ -12,33 +11,7 @@ struct ClientRequestHandler: Sendable {
   let commands: CommandRunner
   let logger: Logger
 
-  /// Sends any updates, then exactly one final message. Throws if sending fails or the task is cancelled.
-  func handle(_ text: String, send: Send) async throws {
-    let reply = try await finalReply(to: text, send: send)
-    try await send(reply)
-  }
-
-  private func finalReply(to text: String, send: Send) async throws -> ClientReply {
-    let data = Data(text.utf8)
-    let request: ClientRequest
-    do {
-      request = try JSONDecoder().decode(ClientRequest.self, from: data)
-    } catch {
-      let id = try? JSONDecoder().decode(Envelope.self, from: data).id
-      return .error(.init(id: id, code: .invalid, message: "The message isn't a valid request."))
-    }
-
-    switch request {
-    case .query(let query):
-      return reply(to: query)
-    case .command(let command):
-      return try await reply(to: command, send: send)
-    case .unknown(let type, let id):
-      return .error(.init(id: id, code: .unsupported, message: "This daemon doesn't know the message type \"\(type)\"."))
-    }
-  }
-
-  private func reply(to query: ClientRequest.Query) -> ClientReply {
+  func reply(to query: ClientRequest.Query) -> ClientReply {
     switch query.query {
     case .status:
       .reply(.init(id: query.id, result: .status(status.status())))
@@ -47,7 +20,8 @@ struct ClientRequestHandler: Sendable {
     }
   }
 
-  private func reply(to command: ClientRequest.Command, send: Send) async throws -> ClientReply {
+  /// Sends any updates, then returns the final message. Throws if sending fails or the task is cancelled.
+  func reply(to command: ClientRequest.Command, send: Send) async throws -> ClientReply {
     switch command.command {
     case .startSession:
       await startSession(id: command.id)
@@ -123,9 +97,5 @@ struct ClientRequestHandler: Sendable {
     // Cancellation also ends the stream without an error, which mustn't look like a completed turn.
     try Task.checkCancellation()
     return .reply(.init(id: id, result: .turnCompleted))
-  }
-
-  private struct Envelope: Decodable {
-    var id: String
   }
 }
