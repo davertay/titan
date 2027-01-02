@@ -91,7 +91,8 @@ private func createTableHostSessions(_ db: Database) throws {
     """
     CREATE TABLE "hostSessions" (
       "sessionID" TEXT NOT NULL PRIMARY KEY,
-      "tokenHash" TEXT NOT NULL UNIQUE
+      "tokenHash" TEXT NOT NULL UNIQUE,
+      "lastSeq" INTEGER NOT NULL
     ) STRICT
     """
   )

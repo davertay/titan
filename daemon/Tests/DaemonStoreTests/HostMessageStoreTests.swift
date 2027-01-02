@@ -103,6 +103,20 @@ struct HostMessageStoreTests {
   }
 
   @Test
+  func deletingEventsKeepsLastSeq() async throws {
+    let database = try notesDatabase.open()
+    let store = HostMessageStore(database: database)
+    try await store.save([started], sessionID: "s1")
+    for session in ["s1", "s2"] { try await store.saveSession(id: session, tokenHash: hash(session)) }
+    try await store.save([started, delta(2, "one")], sessionID: "s2")
+    try await database.writer.write { try HostEventRecord.delete().execute($0) }
+    expectNoDifference(try store.loadSessions().map(\.lastSeq), [1, 2])
+
+    try await store.save([delta(2, "two"), delta(3, "three")], sessionID: "s1")
+    expectNoDifference(try store.loadSessions().map(\.lastSeq), [3, 2])
+  }
+
+  @Test
   func removedSessionKeepsOnlyItsEvents() async throws {
     let database = try notesDatabase.open()
     let store = HostMessageStore(database: database)

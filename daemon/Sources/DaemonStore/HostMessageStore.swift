@@ -14,7 +14,12 @@ public struct HostMessageStore: Sendable {
   /// Saves the session until it is removed, which lets a restarted daemon restore it.
   public func saveSession(id: String, tokenHash: HostTokenHash) async throws {
     try await write { db in
-      try HostSessionRecord.insert { HostSessionRecord(sessionID: id, tokenHash: tokenHash.rawValue) }.execute(db)
+      // The host's first events can be saved before its session is.
+      let lastEvent = try HostEventRecord.where { $0.sessionID.eq(id) }.order { $0.seq.desc() }.fetchOne(db)
+      try HostSessionRecord.insert {
+        HostSessionRecord(sessionID: id, tokenHash: tokenHash.rawValue, lastSeq: lastEvent?.seq ?? 0)
+      }
+      .execute(db)
     }
   }
 
@@ -34,14 +39,13 @@ public struct HostMessageStore: Sendable {
       return try HostSessionRecord.order(by: \.sessionID).fetchAll(db)
         .map { session in
           let commands = try HostCommandRecord.where { $0.sessionID.eq(session.sessionID) }.order(by: \.position).fetchAll(db)
-          let lastEvent = try HostEventRecord.where { $0.sessionID.eq(session.sessionID) }.order { $0.seq.desc() }.fetchOne(db)
           return SavedHostSession(
             id: session.sessionID,
             tokenHash: HostTokenHash(saved: session.tokenHash),
             unfinishedCommands: try commands.map {
               .init(id: $0.commandID, command: try JSONDecoder().decode(HostCommand.self, from: Data($0.content.utf8)))
             },
-            lastSeq: lastEvent?.seq ?? 0
+            lastSeq: session.lastSeq
           )
         }
     }
@@ -58,7 +62,8 @@ public struct HostMessageStore: Sendable {
     }
   }
 
-  /// Saves all of the events and removes the commands they finish in one commit, or changes nothing if this throws.
+  /// Saves all of the events and removes the commands they finish in one commit, or changes nothing if this throws. The events
+  /// must be in order.
   public func save(_ events: [HostMessage.Event], sessionID: String) async throws {
     let encoder = JSONEncoder()
     let records = try events.map { event in
@@ -69,9 +74,11 @@ public struct HostMessageStore: Sendable {
         content: String(decoding: try encoder.encode(event.event), as: UTF8.self)
       )
     }
+    guard let lastSeq = events.last?.seq else { return }
     let finishedCommandIDs = events.filter(\.event.isFinal).map(\.commandId)
     try await write { db in
       for record in records { try HostEventRecord.insert { record }.execute(db) }
+      try HostSessionRecord.find(sessionID).update { $0.lastSeq = lastSeq }.execute(db)
       try HostCommandRecord
         .where { $0.sessionID.eq(sessionID) && $0.commandID.in(finishedCommandIDs) }
         .delete()
