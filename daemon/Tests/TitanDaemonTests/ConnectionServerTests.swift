@@ -50,7 +50,7 @@ struct ConnectionServerTests {
     let hostTokens = InMemoryHostTokenStore()
     try await withDaemon(hostTokens: hostTokens) { port in
       #expect(await upgradeStatus(path: "/host", port: port, authorization: "Bearer host-token") == 401)
-      hostTokens.add(testHostToken, for: idleHostSession())
+      hostTokens.add(testHostToken.hash, for: idleHostSession())
       #expect(await upgradeStatus(path: "/host", port: port, authorization: "Bearer host-token") == 101)
     }
   }
@@ -88,8 +88,8 @@ struct ConnectionServerTests {
     try await withDaemon(hostTokens: storeWithTestToken()) { port in
       let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
       let others = [
-        try silentWebSocket(path: "/client", port: port, token: "correct-token"),
-        try silentWebSocket(path: "/host", port: port, token: "host-token"),
+        try await silentWebSocket(path: "/client", port: port, token: "correct-token"),
+        try await silentWebSocket(path: "/host", port: port, token: "host-token"),
       ]
       try await waitForCounts(clients: 2, hosts: 1, from: client)
       others.forEach { _ = close($0) }
@@ -187,7 +187,7 @@ struct ConnectionServerTests {
   @Test(arguments: [("/client", "correct-token", 2, 0), ("/host", "host-token", 1, 1)])
   func shutsDownWithPeerThatStoppedResponding(path: String, token: String, clients: Int, hosts: Int) async throws {
     let peer = try await withDaemon(hostTokens: storeWithTestToken()) { port in
-      let peer = try silentWebSocket(path: path, port: port, token: token)
+      let peer = try await silentWebSocket(path: path, port: port, token: token)
       let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
       try await waitForCounts(clients: clients, hosts: hosts, from: client)
       return peer
@@ -197,7 +197,7 @@ struct ConnectionServerTests {
 
   private func storeWithTestToken() -> InMemoryHostTokenStore {
     let store = InMemoryHostTokenStore()
-    store.add(testHostToken, for: idleHostSession())
+    store.add(testHostToken.hash, for: idleHostSession())
     return store
   }
 

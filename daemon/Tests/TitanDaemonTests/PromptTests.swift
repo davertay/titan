@@ -159,7 +159,7 @@ struct PromptTests {
   @Test
   func stoppingDaemonGivesUpOnClientThatStoppedReading() async throws {
     let peer = try await withDaemon(launcher: launcher) { port in
-      let peer = try silentWebSocket(path: "/client", port: port, token: testToken.rawValue)
+      let peer = try await silentWebSocket(path: "/client", port: port, token: testToken.rawValue)
       sendMessage(#"{"type":"command","id":"c1","command":{"type":"startSession"}}"#, on: peer)
       let session = try await launcher.nextSession()
       sendMessage(#"{"type":"command","id":"c2","command":{"type":"sendPrompt","sessionId":"session-1","text":"hi"}}"#, on: peer)
