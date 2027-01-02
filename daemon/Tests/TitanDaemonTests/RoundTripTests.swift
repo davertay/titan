@@ -100,10 +100,13 @@ struct RoundTripTests {
       var reply: [String] = []
       for try await text in await client.sendPrompt(words.joined(), sessionID: sessionID) {
         reply.append(text)
-        if [10, 30, 70].contains(reply.count) { proxy.dropConnections() }
+        guard let earlierDrops = [10, 30, 70].firstIndex(of: reply.count) else { continue }
+        // On a slow machine the host can still be redialling, and then there is nothing to drop.
+        try await proxy.waitForConnections(earlierDrops + 1)
+        proxy.dropConnections()
       }
       #expect(reply == words)
-      #expect(proxy.acceptedConnections >= 4)
+      try await proxy.waitForConnections(4)
     }
 
     let saved = try database.savedRecords()

@@ -53,6 +53,11 @@ final class DroppingProxy: Sendable {
 
   var acceptedConnections: Int { state.withLock { $0.accepted } }
 
+  /// Waits until the proxy has accepted this many in total.
+  func waitForConnections(_ count: Int) async throws {
+    while acceptedConnections < count { try await Task.sleep(for: .milliseconds(5)) }
+  }
+
   /// Returns the port once the proxy accepts connections.
   func start() async throws -> Int {
     listener.newConnectionHandler = { [weak self] in self?.accept($0) }
