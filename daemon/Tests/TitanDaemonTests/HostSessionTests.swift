@@ -363,7 +363,7 @@ struct HostSessionTests {
     let (startID, promptID) = (UUID(1).uuidString, UUID(2).uuidString)
     try await withHosts { hosts in
       let (starting, credentials) = try await hosts.launch()
-      let old = try silentWebSocket(path: "/host", port: hosts.port, token: credentials.token.rawValue)
+      let old = try await silentWebSocket(path: "/host", port: hosts.port, token: credentials.token.rawValue)
       defer { close(old) }
       sendMessage(#"{"type":"register","protocolVersion":1,"sessionId":"\#(credentials.sessionID)"}"#, on: old)
       sendMessage(#"{"type":"event","seq":1,"commandId":"\#(startID)","event":{"type":"sessionStarted"}}"#, on: old)
@@ -486,7 +486,7 @@ struct HostSessionTests {
     let clock = TestClock()
     try await withHosts(clock: clock) { hosts in
       let (starting, credentials) = try await hosts.launch()
-      let silent = try silentWebSocket(path: "/host", port: hosts.port, token: credentials.token.rawValue)
+      let silent = try await silentWebSocket(path: "/host", port: hosts.port, token: credentials.token.rawValue)
       defer { close(silent) }
       sendMessage(#"{"type":"register","protocolVersion":1,"sessionId":"\#(credentials.sessionID)"}"#, on: silent)
       sendMessage(#"{"type":"event","seq":1,"commandId":"\#(startID)","event":{"type":"sessionStarted"}}"#, on: silent)
@@ -524,7 +524,7 @@ struct HostSessionTests {
       host.close()
       try await hosts.waitForNoConnections()
       let token = try #require(hosts.token(for: session))
-      let silent = try silentWebSocket(path: "/host", port: hosts.port, token: token.rawValue)
+      let silent = try await silentWebSocket(path: "/host", port: hosts.port, token: token.rawValue)
       defer { close(silent) }
       try await hosts.waitForConnections(1)
       // The daemon may start counting just after the first advance.

@@ -101,7 +101,7 @@ struct ShutdownTests {
     let (launcher, provisioner, tokens) = launcherOfTestHosts()
     let (peer, refusal) = try await withDaemon(hostTokens: tokens, launcher: launcher, isRestart: true) { port in
       let (credentials, _) = try await startSession(port: port, provisioner: provisioner)
-      let peer = try silentWebSocket(path: "/host", port: port, token: credentials.token.rawValue)
+      let peer = try await silentWebSocket(path: "/host", port: port, token: credentials.token.rawValue)
       // The silent connection holds up the shutdown for long enough to see how the daemon treats a host that redials.
       let refusal = Task {
         while true {
@@ -113,8 +113,9 @@ struct ShutdownTests {
     }
     defer { close(peer) }
     #expect(await refusal.value == 503)
-    var received = [UInt8](repeating: 0, count: 1024)
-    #expect(recv(peer, &received, received.count, 0) <= 0)
+    do {
+      #expect(try await receive(from: peer, maxBytes: 1024).isEmpty)
+    } catch let error as POSIXError where error.code == .ECONNRESET {}
   }
 
   @Test

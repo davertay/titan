@@ -96,7 +96,7 @@ final class SubscriptionTests {
   @Test
   func losingConnectionEndsSubscription() async throws {
     try await withDaemonAndDatabase(file: file) { port, database in
-      let connection = try silentWebSocket(path: "/client", port: port, token: "correct-token")
+      let connection = try await silentWebSocket(path: "/client", port: port, token: "correct-token")
       sendMessage(#"{"type":"subscribe","id":"s1"}"#, on: connection)
       try await waitForListeners(1, in: database)
       close(connection)
@@ -110,11 +110,10 @@ final class SubscriptionTests {
       let text = String(repeating: "a", count: 60_000)
       let count = 200
       try await append(Array(repeating: text, count: count), to: database)
-      let connection = try silentWebSocket(path: "/client", port: port, token: "correct-token")
+      let connection = try await silentWebSocket(path: "/client", port: port, token: "correct-token")
       defer { close(connection) }
       sendMessage(#"{"type":"subscribe","id":"s1"}"#, on: connection)
-      var buffer = [UInt8](repeating: 0, count: 1 << 16)
-      #expect(recv(connection, &buffer, buffer.count, 0) > 0)
+      #expect(try await !receive(from: connection).isEmpty)
       // Time enough for a daemon that doesn't wait for the subscriber to read the whole log.
       try await Task.sleep(for: .milliseconds(500))
 
@@ -125,9 +124,9 @@ final class SubscriptionTests {
       }
       var tail = ""
       while !tail.contains("another") {
-        let received = recv(connection, &buffer, buffer.count, 0)
-        try #require(received > 0)
-        tail = String(tail.suffix(1000)) + String(decoding: buffer.prefix(received), as: UTF8.self)
+        let received = try await receive(from: connection)
+        try #require(!received.isEmpty)
+        tail = String(tail.suffix(1000)) + String(decoding: received, as: UTF8.self)
         if tail.contains("changed") { return }
       }
       Issue.record("The daemon read the end of the log before the subscriber was ready for it.")

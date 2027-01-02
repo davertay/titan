@@ -28,7 +28,7 @@ extension URLSessionWebSocketTask {
 }
 
 /// Opens a WebSocket on a bare TCP connection, which never answers what the daemon sends. The caller closes it.
-func silentWebSocket(path: String, port: Int, token: String) throws -> Int32 {
+func silentWebSocket(path: String, port: Int, token: String) async throws -> Int32 {
   let descriptor = try #require(tcpConnection(to: "127.0.0.1", port: port))
   let request = [
     "GET \(path) HTTP/1.1", "Host: 127.0.0.1", "Connection: Upgrade", "Upgrade: websocket",
@@ -36,10 +36,27 @@ func silentWebSocket(path: String, port: Int, token: String) throws -> Int32 {
   ]
   .joined(separator: "\r\n")
   #expect(send(descriptor, request, request.utf8.count, 0) == request.utf8.count)
-  var response = [UInt8](repeating: 0, count: 1024)
-  let count = recv(descriptor, &response, response.count, 0)
-  #expect(String(decoding: response.prefix(max(count, 0)), as: UTF8.self).hasPrefix("HTTP/1.1 101"))
-  return descriptor
+  do {
+    let response = try await receive(from: descriptor, maxBytes: 1024)
+    #expect(String(decoding: response, as: UTF8.self).hasPrefix("HTTP/1.1 101"))
+    return descriptor
+  } catch {
+    close(descriptor)
+    throw error
+  }
+}
+
+/// Reads the next chunk from a socket without blocking a cooperative thread.
+func receive(from descriptor: Int32, maxBytes: Int = 1 << 16) async throws -> [UInt8] {
+  var buffer = [UInt8](repeating: 0, count: maxBytes)
+  while true {
+    let count = recv(descriptor, &buffer, buffer.count, MSG_DONTWAIT)
+    if count >= 0 { return Array(buffer.prefix(count)) }
+    guard [EAGAIN, EWOULDBLOCK, EINTR].contains(errno) else {
+      throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+    try await Task.sleep(for: .milliseconds(5))
+  }
 }
 
 /// Sends a short message on a socket from `silentWebSocket`.
