@@ -34,6 +34,15 @@ final class DaemonDatabaseTests {
   }
 
   @Test
+  func flushesEachCommitToDisk() throws {
+    let database = try DaemonDatabase(file: file)
+    let synchronous = try database.writer.writeWithoutTransaction { try Int.fetchOne($0, sql: "PRAGMA synchronous") }
+    let fullfsync = try database.writer.writeWithoutTransaction { try Int.fetchOne($0, sql: "PRAGMA fullfsync") }
+    #expect(synchronous == 2)
+    #expect(fullfsync == 1)
+  }
+
+  @Test
   func reopeningKeepsData() throws {
     try createNotes()
     let database = try DaemonDatabase(file: file, migrator: notesMigrator)
