@@ -296,7 +296,7 @@
           Workflow(
             id: UUID(15),
             number: 15,
-            emoji: "🧭",
+            emoji: "🧪",
             title: "Webhook signature check",
             repoID: UUID(2),
             kind: .bug,

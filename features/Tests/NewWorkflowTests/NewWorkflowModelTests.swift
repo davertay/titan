@@ -1,6 +1,7 @@
 import Dependencies
 import DependenciesTestSupport
 import Design
+import DraftForm
 import Foundation
 import SQLiteData
 import Testing
@@ -46,7 +47,7 @@ struct NewWorkflowModelTests {
 
   @Test
   func draftsAvoidTheEmojiOfUnfinishedWorkflows() throws {
-    try insertWorkflows(emojis: EmojiSet.all.filter { $0 != "🦊" })
+    try insertWorkflows(emojis: EmojiSet.workflows.all.filter { $0 != "🦊" })
     #expect(makeModel().draft.emoji == "🦊")
 
     try database.write { db in
@@ -118,7 +119,7 @@ struct NewWorkflowModelTests {
 
   @Test
   func draftsStartWithTheFirstOptionsAndCanGoBackToThem() {
-    let options = DraftOptions(branches: ["main", "next"], models: ["a", "b"], efforts: ["low", "high"])
+    let options = DraftOptions(branches: ["main", "next"], agent: AgentOptions(models: ["a", "b"], efforts: ["low", "high"]))
     let model = NewWorkflowModel(data: NewWorkflowWindowData(id: UUID(1)), options: options)
     #expect(model.draft.baseBranch == "main")
     #expect(model.draft.agent.title == "a, low")
