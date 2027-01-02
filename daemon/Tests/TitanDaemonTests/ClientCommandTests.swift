@@ -204,6 +204,58 @@ final class ClientCommandTests {
   }
 
   @Test
+  func permanentSizeRefusalIsSavedWhileOversizedEventFailsRetryably() async throws {
+    let code = ErrorCode(rawValue: "tooLarge")
+    let refusal = CommandRefusal(code: code, message: "Shorten the text.")
+    let refusing = SayHandler(onHandle: { _ in throw refusal })
+    let refusedID = UUID()
+    try await withSayingDaemon(refusing) { port in
+      let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+      for _ in 1...2 {
+        await #expect(throws: DaemonClientError.refused(code: code, message: refusal.message)) {
+          try await client.send(Say(text: "too long"), id: refusedID)
+        }
+        #expect(refusing.runs.count == 1)
+      }
+    }
+    let saved = try savedRecords()
+    #expect(saved.events.isEmpty)
+    #expect(saved.commands.count == 1)
+    let record = try #require(saved.commands.first)
+    #expect(record.commandID == refusedID.uuidString)
+    #expect(record.lastEvent == nil)
+    let outcome = try JSONDecoder().decode(CommandOutcome<Say.Result>.self, from: Data(record.outcome.utf8))
+    guard case .refusal(let savedRefusal) = outcome else {
+      Issue.record("Expected a saved refusal.")
+      return
+    }
+    #expect(savedRefusal == refusal)
+
+    let overflowing = OversizedEventHandler()
+    let retryID = UUID()
+    let error = DaemonClientError.refused(
+      code: .commandFailed,
+      message: "The command failed and changed nothing. The daemon's log has the reason."
+    )
+    try await withKnownIssue {
+      try await withDaemon(databaseFile: file, eventTypes: [Said.self], commandHandlers: [overflowing]) { port in
+        let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
+        for attempt in 1...2 {
+          await #expect(throws: error) {
+            try await client.send(Say(text: "expand"), id: retryID)
+          }
+          #expect(overflowing.runs.count == attempt)
+        }
+      }
+    } matching: {
+      $0.description.contains("The payload of a test.said event is")
+    }
+    let afterRetry = try savedRecords()
+    #expect(afterRetry.events.isEmpty)
+    expectNoDifference(afterRetry.commands, [record])
+  }
+
+  @Test
   func droppedConnectionFailsCommandWithoutSendingItAgain() async throws {
     let server = try DroppingServer()
     let client = try await DaemonClient(settings: ConnectionSettings(port: server.start(), token: testToken))
@@ -278,6 +330,17 @@ private struct Listen: DaemonCommand {
 
 private struct ListenHandler: CommandHandler {
   func handle(_ command: Listen, in transaction: EventTransaction) throws -> String { "silence" }
+}
+
+private struct OversizedEventHandler: CommandHandler {
+  let runs = RunCounter()
+
+  func handle(_ command: Say, in transaction: EventTransaction) throws -> Say.Result {
+    let count = runs.increment()
+    try transaction.append(Said(text: command.text))
+    try transaction.append(Said(text: String(repeating: "a", count: EventLog.maxPayloadSize)))
+    return Say.Result(runs: count)
+  }
 }
 
 private struct Breakage: Error {

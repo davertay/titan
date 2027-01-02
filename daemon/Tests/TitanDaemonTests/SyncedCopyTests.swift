@@ -149,6 +149,62 @@ final class SyncedCopyTests {
   }
 
   @Test
+  func copyIsRebuiltAfterRestoredDatabaseOvertakesClientCursor() async throws {
+    let copy = try openCopy()
+    let daemonFolder = daemonFile.url.deletingLastPathComponent()
+    let backup = folder.appending(path: "backup")
+    try await withJournalDaemon { _, database in
+      try await append(1...3, to: database)
+      try database.close()
+    }
+    try FileManager.default.copyItem(at: daemonFolder, to: backup)
+    try await withJournalDaemon { port, database in
+      try await append(4...9, to: database)
+      try await syncCopy(copy, upTo: 9, port: port)
+    }
+    let oldLogID = try await copy.position?.logID
+
+    try FileManager.default.removeItem(at: daemonFolder)
+    try FileManager.default.moveItem(at: backup, to: daemonFolder)
+    try await withJournalDaemon { port, database in
+      try await database.writer.write {
+        try $0.execute(sql: "UPDATE logIdentity SET id = ?", arguments: [UUID().uuidString])
+      }
+      try await append(104...112, to: database)
+      let syncing = try await startSyncing(copy, port: port)
+      try await waitForEvent(12, in: copy)
+      #expect(try await copy.position?.logID != oldLogID)
+      try expectSameTables(copy, database)
+      try await stop(syncing)
+    }
+  }
+
+  @Test
+  func copyReplaysOlderStoredEventFixturesToMatchDaemonTables() async throws {
+    try await withJournalDaemon { port, database in
+      try await database.writer.write { db in
+        let events = [
+          ("test.journalExtended", #"{"number":1}"#),
+          ("test.journalExtended", #"{"number":2}"#),
+          ("test.journalCleared", "{}"),
+          ("test.journalExtended", #"{"number":10}"#),
+          ("test.journalExtended", #"{"number":17}"#),
+        ]
+        for (name, payload) in events {
+          try db.execute(
+            sql: "INSERT INTO events (name, payload, createdAt) VALUES (?, ?, ?)",
+            arguments: [name, payload, Date(timeIntervalSince1970: 1_234_567_890)]
+          )
+        }
+        try db.execute(sql: "INSERT INTO journal (id, text) VALUES (3, '10,17,')")
+      }
+      let copy = try openCopy(eventTypes: [JournalExtended.self, JournalCleared.self])
+      try await syncCopy(copy, upTo: 5, port: port)
+      try expectSameTables(copy, database)
+    }
+  }
+
+  @Test
   func copyIsNotWipedUntilDaemonAnswers() async throws {
     let copy = try openCopy()
     try await withJournalDaemon { port, database in
@@ -326,6 +382,7 @@ private struct JournalExtended: DaemonEvent {
   static let name = "test.journalExtended"
   static let entryCount = 7
   var number: Int
+  var note: String? = nil
 
   func apply(to db: Database) throws {
     try db.execute(
