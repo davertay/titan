@@ -10,16 +10,18 @@ let package = Package(
   ],
   dependencies: [
     .package(path: "../core"),
-    .package(url: "https://github.com/pointfreeco/sqlite-data.git", exact: "1.13.0"),
-    .package(url: "https://github.com/pointfreeco/swift-dependencies.git", exact: "1.12.0"),
-    .package(url: "https://github.com/pointfreeco/swift-custom-dump.git", exact: "1.5.0"),
+    .package(url: "https://github.com/pointfreeco/sqlite-data.git", from: "1.13.0"),
+    .package(url: "https://github.com/pointfreeco/swift-dependencies.git", from: "1.12.0"),
+    .package(url: "https://github.com/pointfreeco/swift-custom-dump.git", from: "1.5.0"),
   ],
   targets: [
 
     .target(
       name: "App",
       dependencies: [
+        "CampaignDashboard",
         "Design",
+        "NewCampaign",
         "NewWorkflow",
         "PreviewHarness",
         "WorkflowCard",
@@ -44,6 +46,23 @@ let package = Package(
     ),
 
     .target(
+      name: "CampaignDashboard",
+      dependencies: [
+        "Design",
+        "WindowData",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]
+    ),
+    .testTarget(
+      name: "CampaignDashboardTests",
+      dependencies: [
+        "CampaignDashboard",
+        "WindowData",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]
+    ),
+
+    .target(
       name: "Design",
       dependencies: [
         .product(name: "WorkflowDatabase", package: "core")
@@ -57,9 +76,36 @@ let package = Package(
     ),
 
     .target(
+      name: "DraftForm",
+      dependencies: [
+        "Design"
+      ]
+    ),
+
+    .target(
+      name: "NewCampaign",
+      dependencies: [
+        "Design",
+        "DraftForm",
+        "WindowData",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]
+    ),
+    .testTarget(
+      name: "NewCampaignTests",
+      dependencies: [
+        "Design",
+        "DraftForm",
+        "NewCampaign",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]
+    ),
+
+    .target(
       name: "NewWorkflow",
       dependencies: [
         "Design",
+        "DraftForm",
         "WindowData",
         .product(name: "WorkflowDatabase", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
@@ -70,6 +116,7 @@ let package = Package(
       name: "NewWorkflowTests",
       dependencies: [
         "Design",
+        "DraftForm",
         "NewWorkflow",
         "WindowData",
         .product(name: "WorkflowDatabase", package: "core"),

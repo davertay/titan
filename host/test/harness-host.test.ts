@@ -54,11 +54,18 @@ function fixture(name: string): string[] {
 /** Accepts connections but never answers them. */
 async function listenSilently() {
   const connected = Promise.withResolvers<void>();
-  const server = createServer(() => connected.resolve());
+  const open = { count: 0, total: 0 };
+  const server = createServer((socket) => {
+    open.count += 1;
+    open.total += 1;
+    socket.on("close", () => (open.count -= 1));
+    socket.on("error", () => {});
+    connected.resolve();
+  });
   cleanUp.push(() => server.close());
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return { url: `ws://127.0.0.1:${port}/host`, connected: connected.promise };
+  return { url: `ws://127.0.0.1:${port}/host`, connected: connected.promise, open };
 }
 
 async function launchAndStartSession(driver = "echo") {
@@ -250,43 +257,66 @@ describe("crashing", () => {
 });
 
 describe("connecting", () => {
-  test("fails when nothing is listening", async () => {
+  test("redials while nothing is listening, reporting it once", async () => {
     const { url } = daemon;
     await daemon.stop();
+    const host = launch({ url });
+    await Bun.sleep(1_000);
+    host.kill("SIGTERM");
 
-    const { code, stderr } = await launch({ url }).exit();
-    expect(code).toBe(1);
+    const { code, stderr } = await host.exit();
+    expect(code).toBe(0);
     expect(stderr).toMatch(/^harness-host: can't reach the daemon: .*ECONNREFUSED.*\n$/);
   });
 
-  test("fails when the daemon never answers", async () => {
-    const { url } = await listenSilently();
+  test("redials when the daemon never answers, dropping the old attempt", async () => {
+    const { url, connected, open } = await listenSilently();
+    const host = launch({ url });
+    await connected;
     const start = performance.now();
+    while (open.count === 1) await Bun.sleep(10);
+    expect(performance.now() - start).toBeGreaterThan(9_900);
+    while (open.total < 2) await Bun.sleep(10);
+    host.kill("SIGTERM");
 
-    expect(await launch({ url }).exit()).toEqual({
-      code: 1,
+    expect(await host.exit()).toEqual({
+      code: 0,
       stderr: "harness-host: can't reach the daemon: no answer within 10 seconds\n",
     });
-    expect(performance.now() - start).toBeGreaterThan(9_900);
   }, 15_000);
 
-  test.each([
-    [401, "the daemon refused the token (HTTP status 401)"],
-    [404, "the daemon answered with unexpected HTTP status 404"],
-    [500, "the daemon answered with unexpected HTTP status 500"],
-  ])("fails when the daemon answers with HTTP status %d", async (status, message) => {
-    daemon.refuseWith = status;
+  test("fails when the daemon refuses the token", async () => {
+    daemon.refuseWith = 401;
 
-    expect(await launch().exit()).toEqual({ code: 1, stderr: `harness-host: ${message}\n` });
+    expect(await launch().exit()).toEqual({
+      code: 1,
+      stderr: "harness-host: the daemon refused the token (HTTP status 401)\n",
+    });
+    expect(daemon.requests.length).toBe(1);
+  });
+
+  test.each([404, 500])("redials when the daemon answers with HTTP status %d", async (status) => {
+    daemon.refuseWith = status;
+    const host = launch();
+    while (daemon.requests.length < 2) await Bun.sleep(5);
+    daemon.refuseWith = undefined;
+    expect(await daemon.next()).toMatchObject({ type: "register" });
+    daemon.close(1000);
+
+    expect(await host.exit()).toEqual({
+      code: 0,
+      stderr: `harness-host: the daemon answered with unexpected HTTP status ${status}\n`,
+    });
   });
 });
 
 describe("closing", () => {
-  test.each([1000, 1001])("exits with code 0 when the daemon closes with %d", async (closeCode) => {
+  test("exits with code 0 when the daemon closes normally", async () => {
     const host = await launchAndStartSession();
-    daemon.close(closeCode);
+    daemon.close(1000);
 
     expect(await host.exit()).toEqual({ code: 0, stderr: "" });
+    expect(daemon.requests.length).toBe(1);
   });
 
   test("shows the daemon's reason for refusing the protocol version, on one line", async () => {
@@ -300,13 +330,49 @@ describe("closing", () => {
     });
   });
 
-  test("fails when the connection drops", async () => {
+  test.each([
+    ["drops", 1006, () => daemon.drop()],
+    ["closes as going away", 1001, () => daemon.close(1001)],
+  ])("carries on with the turn when the connection %s, and resends what was missed", async (_, code, end) => {
     const host = await launchAndStartSession();
-    daemon.drop();
+    const words = Array.from({ length: 30 }, (_, index) => `word${index} `);
+    daemon.send("c2", { type: "sendPrompt", text: words.join("") });
+    for (let seq = 2; seq <= 5; seq += 1) expect(await daemon.next()).toMatchObject({ seq });
+    daemon.resumeFrom = 3;
+    end();
 
-    const { code, stderr } = await host.exit();
-    expect(code).toBe(1);
-    expect(stderr).toMatch(/^harness-host: the connection to the daemon closed with code 1006.*\n$/);
+    const messages: HostMessage[] = [];
+    while (messages.at(-1)?.type !== "register") messages.push(await daemon.next());
+    messages.length = 0;
+    for (;;) {
+      const message = await daemon.next();
+      messages.push(message);
+      if (message.type === "event" && message.event.type === "turnEnd") break;
+    }
+    expect(messages.map((message) => message.type === "event" && message.seq)).toEqual(
+      Array.from({ length: words.length - 1 }, (_, index) => index + 4),
+    );
+    expect(deltas(messages)).toEqual(words.slice(2));
+
+    daemon.close(1000);
+    const { code: exitCode, stderr } = await host.exit();
+    expect(exitCode).toBe(0);
+    expect(stderr).toMatch(
+      new RegExp(`^harness-host: the connection to the daemon closed with code ${code}.*\\n$`),
+    );
+  });
+
+  test("keeps redialling after its stderr has closed", async () => {
+    const script = `exec "$0" "$@" 2> >(head -n 1 > /dev/null)`;
+    const host = launch({ command: ["/bin/bash", "-c", script, executable] });
+    await daemon.next();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      daemon.drop();
+      expect(await daemon.next()).toMatchObject({ type: "register" });
+    }
+    daemon.close(1000);
+
+    expect(await host.exit()).toEqual({ code: 0, stderr: "" });
   });
 });
 
@@ -352,6 +418,18 @@ describe.each(["SIGTERM", "SIGINT"] as const)("on %s", (signal) => {
 
     expect(await host.exit()).toEqual({ code: 0, stderr: "" });
     expect(daemon.closeCodes).toEqual([1001]);
+  });
+
+  test("exits promptly with code 0 while waiting to redial", async () => {
+    const host = await launchAndStartSession();
+    await daemon.stop();
+    // Long enough for the next wait to be over 1.5 seconds.
+    await Bun.sleep(1_700);
+    const start = performance.now();
+    host.kill(signal);
+
+    expect((await host.exit()).code).toBe(0);
+    expect(performance.now() - start).toBeLessThan(1_000);
   });
 
   test("exits with code 0 while still connecting", async () => {

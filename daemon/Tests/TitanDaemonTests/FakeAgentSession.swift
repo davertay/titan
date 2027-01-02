@@ -71,6 +71,10 @@ final class FakeSession: AgentSession {
     die(reason: reason)
   }
 
+  func leave(reason: String) async {
+    endTurn(state: .idle, error: .daemonRestarting)
+  }
+
   func waitUntilEnded() async {
     for await _ in ending.stream {}
   }

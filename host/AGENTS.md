@@ -1,6 +1,8 @@
 # Harness Host
 
-`harness-host` runs one agent session. It dials out to the daemon, registers, takes commands and streams events back. It contains no workflow logic, and exits when its connection closes.
+`harness-host` runs one agent session. It dials out to the daemon, registers, takes commands and streams events back. It contains no workflow logic.
+
+The session outlives its connections. `protocol/README.md` says when the host redials and when it exits.
 
 From the repo root:
 

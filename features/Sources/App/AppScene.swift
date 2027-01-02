@@ -1,3 +1,5 @@
+import CampaignDashboard
+import NewCampaign
 import NewWorkflow
 import PreviewHarness
 import SwiftUI
@@ -28,7 +30,9 @@ public struct AppScene: Scene {
       #endif
     }
 
+    CampaignDashboardScene(model: model.campaigns)
     WorkflowDesignerScene()
     NewWorkflowScene()
+    NewCampaignScene()
   }
 }

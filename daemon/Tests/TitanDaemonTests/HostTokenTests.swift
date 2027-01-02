@@ -11,13 +11,13 @@ struct HostTokenTests {
     let otherToken = HostToken(rawValue: "other-token")!
     let (first, second) = (idleHostSession(id: "s1"), idleHostSession(id: "s2"))
     #expect(store.session(for: testHostToken) == nil)
-    store.add(testHostToken, for: first)
-    store.add(otherToken, for: second)
+    store.add(testHostToken.hash, for: first)
+    store.add(otherToken.hash, for: second)
     #expect(store.session(for: testHostToken) === first)
     #expect(store.session(for: otherToken) === second)
     #expect(store.session(for: HostToken(rawValue: "host-toke")!) == nil)
 
-    store.revoke(testHostToken)
+    store.revoke(testHostToken.hash)
     #expect(store.session(for: testHostToken) == nil)
     #expect(store.session(for: otherToken) === second)
   }

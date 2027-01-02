@@ -10,6 +10,9 @@ struct MessageTests {
   func constants() {
     #expect(HostProtocolConstants.protocolVersion == 1)
     #expect(HostProtocolConstants.unsupportedVersionCloseCode == 4001)
+    #expect(HostProtocolConstants.maxHostMessageBytes == 65_536)
+    #expect(HostProtocolConstants.heartbeatIntervalSeconds == 15)
+    #expect(HostProtocolConstants.reconnectLimitMinutes == 5)
   }
 
   @Test(arguments: Example.Direction.allCases)

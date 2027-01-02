@@ -9,6 +9,9 @@ extension DatabaseMigrator {
     migrator.registerMigration("Create 'commandResults' table", migrate: createTableCommandResults(_:))
     migrator.registerMigration("Add 'lastEvent' to 'commandResults'", migrate: addLastEventToCommandResults(_:))
     migrator.registerMigration("Create 'logIdentity' table", migrate: createTableLogIdentity(_:))
+    migrator.registerMigration("Create 'hostEvents' table", migrate: createTableHostEvents(_:))
+    migrator.registerMigration("Create 'hostCommands' table", migrate: createTableHostCommands(_:))
+    migrator.registerMigration("Create 'hostSessions' table", migrate: createTableHostSessions(_:))
     migrator.registerSharedMigrations()
     return migrator
   }
@@ -51,4 +54,47 @@ private func addLastEventToCommandResults(_ db: Database) throws {
 private func createTableLogIdentity(_ db: Database) throws {
   try #sql(#"CREATE TABLE "logIdentity" ("id" TEXT NOT NULL PRIMARY KEY) STRICT"#).execute(db)
   try #sql(#"INSERT INTO "logIdentity" ("id") VALUES (lower(hex(randomblob(16))))"#).execute(db)
+}
+
+private func createTableHostEvents(_ db: Database) throws {
+  try #sql(
+    """
+    CREATE TABLE "hostEvents" (
+      "sessionID" TEXT NOT NULL,
+      "seq" INTEGER NOT NULL,
+      "commandID" TEXT NOT NULL,
+      "content" TEXT NOT NULL,
+      PRIMARY KEY ("sessionID", "seq")
+    ) STRICT
+    """
+  )
+  .execute(db)
+}
+
+private func createTableHostCommands(_ db: Database) throws {
+  try #sql(
+    """
+    CREATE TABLE "hostCommands" (
+      "position" INTEGER PRIMARY KEY AUTOINCREMENT,
+      "sessionID" TEXT NOT NULL,
+      "commandID" TEXT NOT NULL,
+      "content" TEXT NOT NULL,
+      UNIQUE ("sessionID", "commandID")
+    ) STRICT
+    """
+  )
+  .execute(db)
+}
+
+private func createTableHostSessions(_ db: Database) throws {
+  try #sql(
+    """
+    CREATE TABLE "hostSessions" (
+      "sessionID" TEXT NOT NULL PRIMARY KEY,
+      "tokenHash" TEXT NOT NULL UNIQUE,
+      "lastSeq" INTEGER NOT NULL
+    ) STRICT
+    """
+  )
+  .execute(db)
 }

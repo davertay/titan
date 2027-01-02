@@ -1,28 +1,35 @@
 import Design
 import SwiftUI
 
-struct DraftDetailsView: View {
+public struct DraftDetailsView<Model: DraftFormModel>: View {
   @Bindable
-  var model: NewWorkflowModel
+  private var model: Model
+  private let title: String
+  private let placeholder: String
 
   @FocusState
   private var isFocused: Bool
 
   private let shape = RoundedRectangle(cornerRadius: 10, style: .circular)
 
-  var body: some View {
+  public init(model: Model, title: String, placeholder: String) {
+    self.model = model
+    self.title = title
+    self.placeholder = placeholder
+  }
+
+  public var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      Text("What do you want to work on? \(Text("Optional").fontWeight(.regular).foregroundStyle(Palette.mute))")
-        .font(.system(size: 14, weight: .semibold))
+      FieldTitleView(title: title, isOptional: true)
       VStack(alignment: .leading, spacing: 0) {
         TextEditor(text: $model.draft.details)
           .font(.system(size: 15))
           .scrollContentBackground(.hidden)
           .focused($isFocused)
-          .accessibilityLabel("What do you want to work on?")
+          .accessibilityLabel(title)
           .overlay(alignment: .topLeading) {
             if model.draft.details.isEmpty {
-              Text("A sentence is enough, or paste an issue link. The agent will ask about the rest.")
+              Text(placeholder)
                 .font(.system(size: 15))
                 .foregroundStyle(Palette.mute)
                 .padding(.leading, 5)
@@ -38,7 +45,10 @@ struct DraftDetailsView: View {
         shape.strokeBorder(isFocused ? Palette.needsYou : Palette.line)
       }
     }
-    .onAppear { isFocused = true }
+    .onAppear {
+      // Focus set while the click that opened the window is still being handled is ignored.
+      DispatchQueue.main.async { isFocused = true }
+    }
     .fileImporter(
       isPresented: $model.isChoosingAttachments,
       allowedContentTypes: [.item],

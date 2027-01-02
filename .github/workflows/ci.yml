@@ -2,12 +2,18 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+  schedule:
+    - cron: '17 8 * * *'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
     name: Checks
     runs-on: macos-26
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       # Pin the toolchain to .xcode-version rather than trusting the image
@@ -25,6 +31,7 @@ jobs:
   test-core:
     name: Core package
     runs-on: macos-26
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Select Xcode
@@ -35,6 +42,7 @@ jobs:
   test-daemon:
     name: Daemon package
     runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Select Xcode
@@ -48,6 +56,7 @@ jobs:
   test-features:
     name: Features package
     runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Select Xcode
@@ -58,6 +67,7 @@ jobs:
   build-app:
     name: Xcode app
     runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Select Xcode

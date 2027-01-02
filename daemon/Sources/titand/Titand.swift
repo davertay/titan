@@ -5,6 +5,7 @@ import Foundation
 import Logging
 import ServiceLifecycle
 import TitanDaemon
+import UnixSignals
 
 @main
 struct Titand: AsyncParsableCommand {
@@ -12,6 +13,8 @@ struct Titand: AsyncParsableCommand {
     commandName: "titand",
     abstract: "Run the Titan daemon in the foreground.",
     discussion: """
+      SIGINT (Ctrl-C) ends every session. SIGTERM leaves them running for the next titand.
+
       Environment:
         \(ConnectionSettings.tokenVariable)     The token clients must present. Required without --generate-token.
         \(ConnectionSettings.portVariable)             The port to listen on. Default: \(ConnectionSettings.defaultPort).
@@ -30,11 +33,17 @@ struct Titand: AsyncParsableCommand {
     let settings = try ConnectionSettings.forDaemon(environment: environment, generateToken: generateToken)
     let database = try DaemonDatabase(file: DatabaseFile(environment: environment))
     let logger = Logger(label: "titand")
-    let group = ServiceGroup(
-      services: [try Daemon(settings: settings, database: database, environment: environment, logger: logger)],
-      gracefulShutdownSignals: [.sigint, .sigterm],
-      logger: logger
-    )
+    let daemon = try Daemon(settings: settings, database: database, environment: environment, logger: logger)
+    let group = ServiceGroup(services: [daemon], logger: logger)
+    let signals = await UnixSignalsSequence(trapping: .sigint, .sigterm)
+    let stopping = Task {
+      for await signal in signals {
+        logger.info("Stopping", metadata: ["signal": "\(signal)"])
+        if signal == .sigterm { await daemon.prepareToRestart() }
+        return await group.triggerGracefulShutdown()
+      }
+    }
+    defer { stopping.cancel() }
     try await group.run()
   }
 }
