@@ -13,7 +13,7 @@ help:
 	@echo "make test-daemon - compile the host and test the daemon package"
 	@echo "make test-scripts - test the host protocol generator"
 	@echo "make test-host - compile, type check and test the host project"
-	@echo "make lint - check formatting, comments and the host protocol"
+	@echo "make lint - check formatting, comments, the host protocol and TypeScript"
 	@echo "make format - fix formatting in place"
 	@echo "make protocol - regenerate the host protocol types from the schema"
 	@echo "make screenshot [SCREEN=id] [OUTPUT=path] - launch the app and save a PNG of its window"

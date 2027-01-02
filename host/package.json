@@ -6,12 +6,14 @@
   "scripts": {
     "build": "rm -rf dist && mkdir dist && cd dist && bun build --compile --sourcemap --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile harness-host ../src/main.ts",
     "format": "prettier --write \"**/*.ts\"",
-    "lint": "prettier --check \"**/*.ts\"",
+    "lint": "prettier --check \"**/*.ts\" && bun run typecheck && oxlint --type-aware src test",
     "typecheck": "tsc"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
     "@types/ws": "8.18.2",
+    "oxlint": "1.100.0",
+    "oxlint-tsgolint": "7.1.2000",
     "prettier": "3.10.3",
     "typescript": "7.1.2"
   }
