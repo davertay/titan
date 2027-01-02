@@ -4,7 +4,6 @@ import Dependencies
 import DependenciesTestSupport
 import Foundation
 import HostProtocol
-import SQLiteData
 import Testing
 
 @testable import DaemonStore
@@ -19,13 +18,8 @@ import Testing
   },
   .timeLimit(.minutes(1))
 )
-final class RestartTests {
-  private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-  private var file: DatabaseFile { DatabaseFile(url: folder.appending(path: "daemon.sqlite")) }
-
-  deinit {
-    try? FileManager.default.removeItem(at: folder)
-  }
+struct RestartTests {
+  private let database = TemporaryDatabase()
 
   @Test(arguments: [SIGKILL, SIGTERM])
   func hostFinishesTurnAfterDaemonRestarts(signal: Int32) async throws {
@@ -59,7 +53,7 @@ final class RestartTests {
     #expect(try childProcesses(of: titand.pid) == [])
 
     // The database's other files hold what SQLite hasn't moved into the main one yet.
-    let contents = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).map { try Data(contentsOf: $0) }
+    let contents = try FileManager.default.contentsOfDirectory(at: database.folder, includingPropertiesForKeys: nil).map { try Data(contentsOf: $0) }
     #expect(contents.contains { $0.range(of: Data(sessionID.utf8)) != nil })
     #expect(contents.allSatisfy { $0.range(of: Data(hostToken.utf8)) == nil })
 
@@ -70,14 +64,12 @@ final class RestartTests {
     #expect(log.contains("Host reconnected"))
     #expect(!log.contains(hostToken))
 
-    let saved = try savedRecords()
+    let saved = try database.savedRecords()
     #expect(saved.sessions == [])
     #expect(saved.commands == [])
-    #expect(saved.events.allSatisfy { $0.sessionID == sessionID })
-    #expect(saved.events.map(\.seq) == Array(1...words.count + 4))
-    let events = try saved.events.map { try JSONDecoder().decode(HostEvent.self, from: Data($0.content.utf8)) }
-    let end = HostEvent.turnEnd(.init(reason: .completed))
-    #expect(events == [.sessionStarted] + words.map { .textDelta(.init(text: $0)) } + [end, .textDelta(.init(text: "again")), end])
+    #expect(saved.hostEventRecords.allSatisfy { $0.sessionID == sessionID })
+    #expect(saved.hostEventRecords.map(\.seq) == Array(1...words.count + 4))
+    #expect(saved.hostEvents == [.sessionStarted] + turnEvents(words) + turnEvents(["again"]))
   }
 
   @Test
@@ -98,7 +90,7 @@ final class RestartTests {
     #expect(await interrupted.exitStatus() == 0)
     #expect(interrupted.output().all.contains("Waiting for the host of a restored session"))
     #expect(processExists(host))
-    #expect(try savedRecords().sessions == [])
+    #expect(try database.savedRecords().sessions == [])
 
     let titand = try await startTitand(port: port, environment: environment)
     kill(host, SIGCONT)
@@ -110,7 +102,7 @@ final class RestartTests {
 
   @Test
   func hostOfSessionThatWasStillStartingIsRefusedAndExits() async throws {
-    let restarted = folder.appending(path: "restarted")
+    let restarted = database.folder.appending(path: "restarted")
     // The daemon is killed while it waits for the host to connect.
     let script = try HostScript(#"until [ -e '\#(restarted.path)' ]; do sleep 0.01; done; exec '\#(compiledHost().path)' "$@""#)
     let port = try freePort()
@@ -147,7 +139,7 @@ final class RestartTests {
     #expect(await titand.exitStatus() != 0)
     #expect(titand.output().stderr.contains("Port \(port) is already in use"))
     #expect(other.isRunning)
-    let saved = try savedRecords()
+    let saved = try database.savedRecords()
     #expect(saved.sessions.map(\.sessionID) == ["s1"])
     #expect(saved.commands.map(\.commandID) == ["c2"])
   }
@@ -192,14 +184,14 @@ final class RestartTests {
       #expect(await refusal { try await client.sendPrompt("hi", sessionID: "s1").reduce("", +) } == .unknownSession)
       #expect(await upgradeStatus(path: "/host", port: port, authorization: "Bearer \(testHostToken.rawValue)") == 401)
     }
-    let saved = try savedRecords()
+    let saved = try database.savedRecords()
     #expect(saved.sessions == [])
     #expect(saved.commands == [])
   }
 
   /// Leaves behind a session "s1" whose host was answering the prompt "hi" when its daemon crashed.
   private func saveSession() async throws {
-    let database = try DaemonDatabase(file: file)
+    let database = try DaemonDatabase(file: self.database.file)
     let store = HostMessageStore(database: database)
     try await store.saveSession(id: "s1", tokenHash: testHostToken.hash)
     try await store.save(.init(id: "c2", command: .sendPrompt(.init(text: "hi"))), sessionID: "s1")
@@ -217,7 +209,7 @@ final class RestartTests {
     try await withDependencies {
       $0.suspendingClock = clock
     } operation: {
-      try await withDaemon(environment: [:], databaseFile: file, logger: log.logger) { port in
+      try await withDaemon(environment: [:], databaseFile: database.file, logger: log.logger) { port in
         try await body(port, try await connect(to: port), log)
       }
     }
@@ -225,20 +217,11 @@ final class RestartTests {
   }
 
   private func environment(port: Int, host: URL? = nil) -> [String: String] {
-    testEnvironment(port: port, host: host).merging(["TITAN_DATABASE": file.path]) { given, _ in given }
+    testEnvironment(port: port, host: host).merging(["TITAN_DATABASE": database.file.path]) { given, _ in given }
   }
 
   private func connect(to port: Int) async throws -> DaemonClient {
     try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
-  }
-
-  /// What the database holds once no daemon is using it.
-  private func savedRecords() throws -> (sessions: [HostSessionRecord], commands: [HostCommandRecord], events: [HostEventRecord]) {
-    let database = try DaemonDatabase(file: file)
-    defer { try? database.close() }
-    return try database.writer.read { db in
-      (try HostSessionRecord.all.fetchAll(db), try HostCommandRecord.all.fetchAll(db), try HostEventRecord.order(by: \.seq).fetchAll(db))
-    }
   }
 
   /// Returns the code the daemon refused the request with, or `nil` if it didn't.

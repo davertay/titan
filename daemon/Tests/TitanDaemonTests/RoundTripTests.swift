@@ -4,7 +4,6 @@ import Dependencies
 import DependenciesTestSupport
 import Foundation
 import HostProtocol
-import SQLiteData
 import Testing
 
 @testable import DaemonStore
@@ -20,6 +19,8 @@ import Testing
   .timeLimit(.minutes(1))
 )
 struct RoundTripTests {
+  private let database = TemporaryDatabase()
+
   @Test
   func promptsInOneSessionShareHostProcess() async throws {
     let port = try freePort()
@@ -71,41 +72,28 @@ struct RoundTripTests {
 
   @Test
   func savesEveryEventOfReplyOnce() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let file = DatabaseFile(url: folder.appending(path: "daemon.sqlite"))
     let environment = ["TITAN_HOST_EXECUTABLE": try compiledHost().path]
     // Long enough for several batches.
     let words = (1...30).map { "word\($0) " }
-    let sessionID = try await withDaemon(environment: environment, databaseFile: file, logger: noOpLogger) { port in
+    let sessionID = try await withDaemon(environment: environment, databaseFile: database.file, logger: noOpLogger) { port in
       let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
       let sessionID = try await client.startSession()
       #expect(try await client.sendPrompt(words.joined(), sessionID: sessionID).reduce("", +) == words.joined())
       return sessionID
     }
 
-    let database = try DaemonDatabase(file: file)
-    defer { try? database.close() }
-    let (records, sharedEvents) = try await database.writer.read { db in
-      (try HostEventRecord.order(by: \.seq).fetchAll(db), try EventRecord.all.fetchAll(db))
-    }
-    #expect(records.allSatisfy { $0.sessionID == sessionID })
-    #expect(records.map(\.seq) == Array(1...words.count + 2))
-    let events = try records.map { try JSONDecoder().decode(HostEvent.self, from: Data($0.content.utf8)) }
-    #expect(events == [.sessionStarted] + words.map { .textDelta(.init(text: $0)) } + [.turnEnd(.init(reason: .completed))])
-    #expect(sharedEvents == [])
+    let saved = try database.savedRecords()
+    #expect(saved.hostEventRecords.allSatisfy { $0.sessionID == sessionID })
+    #expect(saved.hostEventRecords.map(\.seq) == Array(1...words.count + 2))
+    #expect(saved.hostEvents == [.sessionStarted] + turnEvents(words))
+    #expect(saved.sharedEvents == [])
   }
 
   @Test
   func droppedConnectionsLoseAndRepeatNothing() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let file = DatabaseFile(url: folder.appending(path: "daemon.sqlite"))
-    let proxy = try DroppingProxy()
-    let proxyPort = try await proxy.start()
-    let script = try HostScript(#"exec '\#(compiledHost().path)' --daemon ws://127.0.0.1:\#(proxyPort)/host "$3" "$4" "$5" "$6""#)
+    let (proxy, script) = try await proxiedHost()
     let words = (1...100).map { "word\($0) " }
-    try await withDaemon(environment: ["TITAN_HOST_EXECUTABLE": script.url.path], databaseFile: file, logger: noOpLogger) { port in
+    try await withDaemon(environment: ["TITAN_HOST_EXECUTABLE": script.url.path], databaseFile: database.file, logger: noOpLogger) { port in
       proxy.forward(to: port)
       let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
       let sessionID = try await client.startSession()
@@ -118,29 +106,21 @@ struct RoundTripTests {
       #expect(proxy.acceptedConnections >= 4)
     }
 
-    let database = try DaemonDatabase(file: file)
-    defer { try? database.close() }
-    let records = try await database.writer.read { db in try HostEventRecord.order(by: \.seq).fetchAll(db) }
-    #expect(records.map(\.seq) == Array(1...words.count + 2))
-    let events = try records.map { try JSONDecoder().decode(HostEvent.self, from: Data($0.content.utf8)) }
-    #expect(events == [.sessionStarted] + words.map { .textDelta(.init(text: $0)) } + [.turnEnd(.init(reason: .completed))])
+    let saved = try database.savedRecords()
+    #expect(saved.hostEventRecords.map(\.seq) == Array(1...words.count + 2))
+    #expect(saved.hostEvents == [.sessionStarted] + turnEvents(words))
   }
 
   @Test
   func silentConnectionLosesAndRepeatsNothing() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let file = DatabaseFile(url: folder.appending(path: "daemon.sqlite"))
-    let proxy = try DroppingProxy()
-    let proxyPort = try await proxy.start()
-    let script = try HostScript(#"exec '\#(compiledHost().path)' --daemon ws://127.0.0.1:\#(proxyPort)/host "$3" "$4" "$5" "$6""#)
+    let (proxy, script) = try await proxiedHost()
     let words = (1...100).map { "word\($0) " }
     let log = LogRecorder()
     let clock = TestClock()
     try await withDependencies {
       $0.suspendingClock = clock
     } operation: {
-      try await withDaemon(environment: ["TITAN_HOST_EXECUTABLE": script.url.path], databaseFile: file, logger: log.logger) { port in
+      try await withDaemon(environment: ["TITAN_HOST_EXECUTABLE": script.url.path], databaseFile: database.file, logger: log.logger) { port in
         proxy.forward(to: port)
         let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
         let sessionID = try await client.startSession()
@@ -159,24 +139,16 @@ struct RoundTripTests {
       }
     }
 
-    let database = try DaemonDatabase(file: file)
-    defer { try? database.close() }
-    let records = try await database.writer.read { db in try HostEventRecord.order(by: \.seq).fetchAll(db) }
-    #expect(records.map(\.seq) == Array(1...words.count + 2))
-    let events = try records.map { try JSONDecoder().decode(HostEvent.self, from: Data($0.content.utf8)) }
-    #expect(events == [.sessionStarted] + words.map { .textDelta(.init(text: $0)) } + [.turnEnd(.init(reason: .completed))])
+    let saved = try database.savedRecords()
+    #expect(saved.hostEventRecords.map(\.seq) == Array(1...words.count + 2))
+    #expect(saved.hostEvents == [.sessionStarted] + turnEvents(words))
   }
 
   @Test
   func promptsAroundDropsRunExactlyOnce() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let file = DatabaseFile(url: folder.appending(path: "daemon.sqlite"))
-    let proxy = try DroppingProxy()
-    let proxyPort = try await proxy.start()
-    let script = try HostScript(#"exec '\#(compiledHost().path)' --daemon ws://127.0.0.1:\#(proxyPort)/host "$3" "$4" "$5" "$6""#)
+    let (proxy, script) = try await proxiedHost()
     let prompts = (1...12).map { "prompt\($0)" }
-    try await withDaemon(environment: ["TITAN_HOST_EXECUTABLE": script.url.path], databaseFile: file, logger: noOpLogger) { port in
+    try await withDaemon(environment: ["TITAN_HOST_EXECUTABLE": script.url.path], databaseFile: database.file, logger: noOpLogger) { port in
       proxy.forward(to: port)
       let client = try await DaemonClient(settings: ConnectionSettings(port: port, token: testToken))
       let sessionID = try await client.startSession()
@@ -190,15 +162,10 @@ struct RoundTripTests {
       }
     }
 
-    let database = try DaemonDatabase(file: file)
-    defer { try? database.close() }
-    let (records, unfinished) = try await database.writer.read { db in
-      (try HostEventRecord.order(by: \.seq).fetchAll(db), try HostCommandRecord.all.fetchAll(db))
-    }
-    let events = try records.map { try JSONDecoder().decode(HostEvent.self, from: Data($0.content.utf8)) }
-    #expect(events == [.sessionStarted] + prompts.flatMap { [.textDelta(.init(text: $0)), .turnEnd(.init(reason: .completed))] })
-    #expect(Set(records.map(\.commandID)).count == prompts.count + 1)
-    #expect(unfinished == [])
+    let saved = try database.savedRecords()
+    #expect(saved.hostEvents == [.sessionStarted] + prompts.flatMap { turnEvents([$0]) })
+    #expect(Set(saved.hostEventRecords.map(\.commandID)).count == prompts.count + 1)
+    #expect(saved.commands == [])
   }
 
   @Test
@@ -266,7 +233,7 @@ struct RoundTripTests {
   @Test
   func hostThatCannotConnectLeavesReasonInDaemonLog() async throws {
     // Port 1 is reserved, so nothing listens on it.
-    let script = try HostScript(#"exec '\#(compiledHost().path)' --daemon ws://127.0.0.1:1/host "$3" "$4" "$5" "$6""#)
+    let script = try host(dialling: 1)
     let log = LogRecorder()
     let clock = TestClock()
     let environment = ["TITAN_HOST_EXECUTABLE": script.url.path]
@@ -350,6 +317,17 @@ struct RoundTripTests {
   /// The real host, with a driver that causes problems on request.
   private func faultyHost() throws -> HostScript {
     try HostScript(#"exec '\#(compiledHost().path)' "$1" "$2" "$3" "$4" --driver faulty"#)
+  }
+
+  /// The real host, connecting to this port instead of the daemon's.
+  private func host(dialling port: Int) throws -> HostScript {
+    try HostScript(#"exec '\#(compiledHost().path)' --daemon ws://127.0.0.1:\#(port)/host "$3" "$4" "$5" "$6""#)
+  }
+
+  /// Starts a proxy, and returns it with a host that connects through it.
+  private func proxiedHost() async throws -> (proxy: DroppingProxy, script: HostScript) {
+    let proxy = try DroppingProxy()
+    return (proxy, try host(dialling: try await proxy.start()))
   }
 
   /// Returns the code of the error that ends the reply, or `nil` if it ends in another way.
