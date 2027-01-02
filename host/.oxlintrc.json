@@ -5,6 +5,7 @@
   },
   "ignorePatterns": ["src/generated/"],
   "rules": {
-    "typescript/no-floating-promises": "error"
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error"
   }
 }
