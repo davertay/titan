@@ -1,6 +1,8 @@
+import CustomDump
 import Foundation
 import SQLiteData
 import Testing
+import WorkflowDatabase
 
 @testable import DaemonStore
 
@@ -45,6 +47,66 @@ final class DaemonDatabaseTests {
     try createNotes()
     let database = try DaemonDatabase(file: file, migrator: notesMigrator)
     #expect(try notes(in: database) == ["kept"])
+  }
+
+  @Test
+  func newDatabaseHasSharedTables() throws {
+    try expectSharedTables(in: DaemonDatabase(file: file))
+  }
+
+  @Test
+  func databaseFromBeforeSharedTablesGainsThemAndKeepsData() throws {
+    let event = EventRecord(sequence: 1, name: "note.added", payload: "{}", createdAt: now)
+    try createOldDatabase(upTo: "Create 'commandResults' table", withSharedTables: false) { db in
+      #expect(try !db.tableExists("repos"))
+      try EventRecord.insert { event }.execute(db)
+    }
+
+    let database = try DaemonDatabase(file: file)
+    try expectSharedTables(in: database)
+    expectNoDifference(try database.writer.read { try EventRecord.fetchAll($0) }, [event])
+  }
+
+  @Test
+  func databaseFromBeforeEventNumbersKeepsCommandResults() throws {
+    try createOldDatabase(upTo: "Create 'commandResults' table", withSharedTables: true) {
+      try $0.execute(sql: "INSERT INTO commandResults VALUES ('a', 'note.add', 'hash', '{}', '2009-02-13 23:31:30.000')")
+    }
+
+    let database = try DaemonDatabase(file: file)
+    expectNoDifference(
+      try database.writer.read { try CommandRecord.fetchAll($0) },
+      [CommandRecord(commandID: "a", command: "note.add", contentHash: "hash", outcome: "{}", lastEvent: nil, createdAt: now)]
+    )
+  }
+
+  @Test
+  func logIDSurvivesReopeningButNotRecreating() throws {
+    func logIDs() throws -> [String] {
+      let database = try DaemonDatabase(file: file)
+      defer { try? database.close() }
+      return try database.writer.read { try LogIdentity.select(\.id).fetchAll($0) }
+    }
+    let original = try logIDs()
+    #expect(original.count == 1)
+    #expect(original.first?.isEmpty == false)
+    #expect(try logIDs() == original)
+    try FileManager.default.removeItem(at: file.url.deletingLastPathComponent())
+    let recreated = try logIDs()
+    #expect(recreated.count == 1)
+    #expect(recreated != original)
+  }
+
+  @Test
+  func databaseFromBeforeLogIDsGainsOneAndKeepsEvents() throws {
+    let event = EventRecord(sequence: 1, name: "note.added", payload: "{}", createdAt: now)
+    try createOldDatabase(upTo: "Add 'lastEvent' to 'commandResults'", withSharedTables: true) {
+      try EventRecord.insert { event }.execute($0)
+    }
+
+    let database = try DaemonDatabase(file: file)
+    #expect(try database.writer.read { try LogIdentity.fetchCount($0) } == 1)
+    expectNoDifference(try database.writer.read { try EventRecord.fetchAll($0) }, [event])
   }
 
   @Test
@@ -95,6 +157,37 @@ final class DaemonDatabaseTests {
       return
     }
     #expect(error?.localizedDescription.contains(file.path) == true)
+  }
+
+  private func createOldDatabase(
+    upTo lastMigration: String,
+    withSharedTables: Bool,
+    addRows: (Database) throws -> Void
+  ) throws {
+    try file.createIfMissing()
+    let old = try DatabasePool(path: file.path)
+    try DatabaseMigrator.daemon.migrate(old, upTo: lastMigration)
+    if withSharedTables { try sharedMigrator.migrate(old) }
+    try old.write(addRows)
+    try old.close()
+  }
+
+  private func expectSharedTables(in database: DaemonDatabase, sourceLocation: SourceLocation = #_sourceLocation) throws {
+    let shared = try DatabaseQueue()
+    try sharedMigrator.migrate(shared)
+    let expected = try shared.read(tableDefinitions)
+    #expect(!expected.isEmpty, sourceLocation: sourceLocation)
+    #expect(try database.writer.read(tableDefinitions).isSuperset(of: expected), sourceLocation: sourceLocation)
+  }
+
+  private func tableDefinitions(_ db: Database) throws -> Set<String> {
+    try Set(String.fetchAll(db, sql: "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL"))
+  }
+
+  private var sharedMigrator: DatabaseMigrator {
+    var migrator = DatabaseMigrator()
+    migrator.registerSharedMigrations()
+    return migrator
   }
 
   private var notesMigrator: DatabaseMigrator {

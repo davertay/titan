@@ -1,12 +1,16 @@
 import ClientProtocol
+import DaemonEvents
 import Dependencies
 import Foundation
+import JSONCoding
 
 /// Doesn't reconnect: once the connection ends, every call throws.
 public actor DaemonClient {
   private let socket: any DaemonSocket
   private let uuid: UUIDGenerator
-  private var waiting: [String: AsyncThrowingStream<Response, any Error>.Continuation] = [:]
+  /// By request ID, then by attempt, because a caller can send a command again while an earlier attempt is still waiting.
+  private var waiting: [String: [Int: AsyncThrowingStream<Response, any Error>.Continuation]] = [:]
+  private var attempts = 0
   private var ending: DaemonClientError?
   private var receiving: Task<Void, Never>?
 
@@ -62,9 +66,54 @@ public actor DaemonClient {
         switch response {
         case .update(let text): text
         case .result(.turnCompleted): nil
-        case .result: throw DaemonClientError.unexpectedReply
+        case .result, .subscribed, .event: throw DaemonClientError.unexpectedReply
         }
       }
+  }
+
+  /// Sends a feature's command once. Throws `DaemonClientError.refused` if the daemon refuses it.
+  ///
+  /// The daemon may still run the command if this throws `disconnected` or is cancelled.
+  ///
+  /// - Parameter id: Identifies the command, which the daemon runs once however often it is sent. Without one, uses a new ID.
+  public func send<Command: DaemonCommand>(_ command: Command, id: UUID? = nil) async throws -> CommandAccepted<Command.Result> {
+    try await start(command, id: id).accepted()
+  }
+
+  /// Like `send`, but returns without waiting for the answer. Returns `nil` if the connection has ended, so nothing was sent.
+  package func startIfOpen<Command: DaemonCommand>(_ command: Command, id: UUID) throws -> SentCommand<Command>? {
+    ending == nil ? try start(command, id: id) : nil
+  }
+
+  private func start<Command: DaemonCommand>(_ command: Command, id: UUID?) throws -> SentCommand<Command> {
+    let featureCommand = ClientCommand.FeatureCommand(name: Command.name, content: try JSONValue(encoding: command))
+    return SentCommand(responses: send(id: id) { .command(.init(id: $0, command: .featureCommand(featureCommand))) })
+  }
+
+  /// Follows the daemon's event log from a position, or from its beginning. Returns once the daemon says where it starts.
+  ///
+  /// - Parameter position: Where the caller's copy of the log ends. `nil` if it has none.
+  public func subscribe(from position: LogPosition? = nil) async throws -> EventSubscription {
+    let responses = send { .subscribe(.init(id: $0, position: position)) }
+    for try await response in responses {
+      guard case .subscribed(let start) = response else { throw DaemonClientError.unexpectedReply }
+      return EventSubscription(start: start, responses: responses)
+    }
+    // Only cancellation ends the stream without a response or an error.
+    throw CancellationError()
+  }
+
+  /// Returns why the connection ended, once it has. Throws only if it is cancelled, which leaves the connection open.
+  public func waitUntilClosed() async throws -> DaemonClientError {
+    let (ends, continuation) = AsyncStream<Never>.makeStream()
+    // Waiting for the task directly would ignore cancellation.
+    Task { [receiving] in
+      await receiving?.value
+      continuation.finish()
+    }
+    for await _ in ends {}
+    try Task.checkCancellation()
+    return ending ?? .disconnected
   }
 
   public func close() {
@@ -75,13 +124,16 @@ public actor DaemonClient {
     try await Self.result(of: send { .query(.init(id: $0, query: query)) })
   }
 
-  private enum Response {
+  enum Response: Sendable {
     case update(String)
     /// Always the last response.
     case result(RequestResult)
+    /// Always the first response to a subscription, followed only by events.
+    case subscribed(LogPosition)
+    case event(LoggedEvent)
   }
 
-  private static func result(of responses: AsyncThrowingStream<Response, any Error>) async throws -> RequestResult {
+  static func result(of responses: AsyncThrowingStream<Response, any Error>) async throws -> RequestResult {
     for try await response in responses {
       if case .result(let result) = response { return result }
     }
@@ -89,27 +141,37 @@ public actor DaemonClient {
     throw CancellationError()
   }
 
-  private func send(_ request: (_ id: String) -> ClientRequest) -> AsyncThrowingStream<Response, any Error> {
+  private func send(id: UUID? = nil, _ request: (_ id: String) -> ClientRequest) -> AsyncThrowingStream<Response, any Error> {
     let (responses, continuation) = AsyncThrowingStream<Response, any Error>.makeStream()
     if let ending {
       continuation.finish(throwing: ending)
       return responses
     }
-    let id = uuid().uuidString
+    let id = (id ?? uuid()).uuidString
     let request = request(id)
-    waiting[id] = continuation
-    // Capturing self keeps the connection open for as long as someone is waiting.
-    continuation.onTermination = { _ in
-      Task { await self.finish(id) }
-    }
-    Task {
+    attempts += 1
+    let attempt = attempts
+    waiting[id, default: [:]][attempt] = continuation
+    let sending = Task {
       do {
-        try await socket.send(String(decoding: JSONEncoder().encode(request), as: UTF8.self))
+        try await write(request)
       } catch {
         finish(id, throwing: DaemonClientError.disconnected)
       }
     }
+    // Capturing self keeps the connection open for as long as someone is waiting.
+    continuation.onTermination = { _ in
+      Task {
+        guard await self.stopWaiting(for: id, attempt: attempt), case .subscribe = request else { return }
+        await sending.value
+        try? await self.write(.unsubscribe(.init(id: id)))
+      }
+    }
     return responses
+  }
+
+  private func write(_ request: ClientRequest) async throws {
+    try await socket.send(String(decoding: JSONEncoder().encode(request), as: UTF8.self))
   }
 
   private func received(_ text: String) {
@@ -119,10 +181,14 @@ public actor DaemonClient {
     }
     switch reply {
     case .update(let update):
-      waiting[update.id]?.yield(.update(update.text))
+      waiting[update.id]?.values.forEach { $0.yield(.update(update.text)) }
     case .reply(let reply):
-      waiting[reply.id]?.yield(.result(reply.result))
+      waiting[reply.id]?.values.forEach { $0.yield(.result(reply.result)) }
       finish(reply.id)
+    case .subscribed(let subscribed):
+      waiting[subscribed.id]?.values.forEach { $0.yield(.subscribed(subscribed.start)) }
+    case .event(let event):
+      waiting[event.id]?.values.forEach { $0.yield(.event(event.event)) }
     case .error(let failure):
       let error = DaemonClientError.refused(code: failure.code, message: failure.message)
       if let id = failure.id {
@@ -136,7 +202,14 @@ public actor DaemonClient {
   }
 
   private func finish(_ id: String, throwing error: (any Error)? = nil) {
-    waiting.removeValue(forKey: id)?.finish(throwing: error)
+    waiting.removeValue(forKey: id)?.values.forEach { $0.finish(throwing: error) }
+  }
+
+  /// Returns `false` if the responses had already ended.
+  private func stopWaiting(for id: String, attempt: Int) -> Bool {
+    let wasWaiting = waiting[id]?.removeValue(forKey: attempt) != nil
+    if waiting[id]?.isEmpty == true { waiting[id] = nil }
+    return wasWaiting
   }
 
   private func end(with error: DaemonClientError) {

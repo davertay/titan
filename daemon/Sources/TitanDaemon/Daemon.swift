@@ -4,14 +4,12 @@ import DaemonStore
 import Foundation
 import Logging
 import ServiceLifecycle
+import WorkflowDatabase
 
 /// The one place that picks each implementation.
 public struct Daemon: Service {
   public static let version = "0.1.0"
   public static let hostExecutableVariable = HostExecutable.variable
-
-  /// Every type of event that the daemon's features append.
-  private static let eventTypes: [any DaemonEvent.Type] = []
 
   /// The handler for every type of command that the daemon's features define.
   private static let commandHandlers: [any CommandHandler] = []
@@ -56,7 +54,7 @@ public struct Daemon: Service {
   init(
     settings: ConnectionSettings,
     database: DaemonDatabase,
-    eventTypes: [any DaemonEvent.Type] = Self.eventTypes,
+    eventTypes: [any DaemonEvent.Type] = SharedEvents.types,
     commandHandlers: [any CommandHandler] = Self.commandHandlers,
     hostTokens: any HostTokenStoring,
     launcher: any AgentSessionLaunching,
@@ -84,6 +82,7 @@ public struct Daemon: Service {
           logger: logger
         ),
         requests: requests,
+        eventLog: eventLog,
         logger: logger,
         onRunning: onRunning
       ),

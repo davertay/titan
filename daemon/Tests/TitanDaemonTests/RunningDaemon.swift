@@ -1,10 +1,11 @@
 import ClientProtocol
 import DaemonEvents
-import DaemonStore
 import Foundation
 import Logging
+import SQLiteData
 import ServiceLifecycle
 
+@testable import DaemonStore
 @testable import TitanDaemon
 
 let testToken = ClientToken(rawValue: "correct-token")!
@@ -33,8 +34,29 @@ func withDaemon<Result: Sendable>(
       logger: logger,
       onRunning: onRunning
     )
-  } body: { port in
+  } body: { port, _ in
     try await body(port)
+  }
+}
+
+/// Like `withDaemon`, for tests that append events themselves.
+func withDaemonAndDatabase<Result: Sendable>(
+  file: DatabaseFile,
+  migrator: DatabaseMigrator = .daemon,
+  logger: Logger = noOpLogger,
+  _ body: (Int, DaemonDatabase) async throws -> Result
+) async throws -> Result {
+  try await withRunningDaemon(databaseFile: file, migrator: migrator, logger: logger) { settings, database, onRunning in
+    try Daemon(
+      settings: settings,
+      database: database,
+      hostTokens: InMemoryHostTokenStore(),
+      launcher: FakeSessionLauncher(),
+      logger: logger,
+      onRunning: onRunning
+    )
+  } body: { port, database in
+    try await body(port, database)
   }
 }
 
@@ -46,7 +68,7 @@ func withDaemon<Result: Sendable>(
 ) async throws -> Result {
   try await withRunningDaemon(logger: logger) { settings, database, onRunning in
     try Daemon(settings: settings, database: database, environment: environment, logger: logger, onRunning: onRunning)
-  } body: { port in
+  } body: { port, _ in
     try await body(port)
   }
 }
@@ -54,14 +76,16 @@ func withDaemon<Result: Sendable>(
 /// `makeDaemon` must use the settings, database and callback it is given.
 private func withRunningDaemon<Result: Sendable>(
   databaseFile: DatabaseFile? = nil,
+  migrator: DatabaseMigrator = .daemon,
   logger: Logger,
   makeDaemon: (ConnectionSettings, DaemonDatabase, @escaping @Sendable (Int) async -> Void) throws -> Daemon,
-  body: (Int) async throws -> Result
+  body: (Int, DaemonDatabase) async throws -> Result
 ) async throws -> Result {
   let (ports, continuation) = AsyncStream<Int>.makeStream()
   let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: folder) }
-  let database = try DaemonDatabase(file: databaseFile ?? DatabaseFile(url: folder.appending(path: "daemon.sqlite")))
+  let file = databaseFile ?? DatabaseFile(url: folder.appending(path: "daemon.sqlite"))
+  let database = try DaemonDatabase(file: file, migrator: migrator)
   let daemon = try makeDaemon(ConnectionSettings(port: 0, token: testToken), database) { continuation.yield($0) }
   let group = ServiceGroup(services: [daemon], logger: logger)
   let running = Task {
@@ -74,7 +98,7 @@ private func withRunningDaemon<Result: Sendable>(
   }
 
   do {
-    let result = try await body(port)
+    let result = try await body(port, database)
     await group.triggerGracefulShutdown()
     try await running.value
     return result

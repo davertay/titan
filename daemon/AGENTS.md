@@ -19,6 +19,8 @@ Tests must never open the real database: pass a `DaemonDatabase` in a temporary 
 
 `DaemonStore` must not import Hummingbird.
 
+Any table that an event changes is shared with clients, so its migration goes in `WorkflowDatabase` in `core/`, and the event type in its `SharedEvents`. Tables that only the daemon needs go in `DaemonStore`.
+
 Hosts get the daemon's environment without any `TITAN_` variable, plus their own `TITAN_HOST_TOKEN`.
 
 ## Log
