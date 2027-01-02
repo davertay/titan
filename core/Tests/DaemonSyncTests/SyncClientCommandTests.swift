@@ -184,9 +184,9 @@ struct SyncClientCommandTests {
     try await poll { try await notes(in: client) == [1] }
     #expect(!isFinished.value)
     try daemon.append(added(2))
-    let (accepted, notes) = try await sending.value
+    let (accepted, copiedNotes) = try await sending.value
     #expect(accepted == CommandAccepted(result: "done", lastEvent: 2))
-    #expect(notes == [1, 2])
+    #expect(copiedNotes == [1, 2])
   }
 
   @Test
