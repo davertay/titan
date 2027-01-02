@@ -17,10 +17,10 @@ public struct DraftEmojiButton<Model: DraftFormModel>: View {
       model.emojiTapped()
     } label: {
       Text(model.draft.emoji)
-        .font(.system(size: 25))
-        .frame(width: 40, height: 40)
+        .font(.system(size: 30))
+        .frame(width: 48, height: 48)
         .background {
-          RoundedRectangle(cornerRadius: 10, style: .circular)
+          RoundedRectangle(cornerRadius: 12, style: .circular)
             .fill(Palette.chip)
             .strokeBorder(isHovered ? Palette.mute : Palette.line)
         }

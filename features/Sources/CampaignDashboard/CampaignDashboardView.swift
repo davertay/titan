@@ -34,8 +34,6 @@ public struct CampaignDashboardView: View {
           Label("New Campaign", systemImage: "plus")
             .labelStyle(.titleAndIcon)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(Palette.needsYou)
         .help("Plan something too big for a single Workflow")
       }
     }

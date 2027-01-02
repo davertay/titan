@@ -15,9 +15,10 @@ struct CampaignCardView: View {
     } label: {
       HStack(spacing: 14) {
         Text(model.emoji)
-          .font(.system(size: 25))
-          .frame(width: 40, height: 40)
+          .font(.system(size: 36))
+          .frame(width: 48, height: 48)
           .background(Palette.chip, in: RoundedRectangle(cornerRadius: 10, style: .circular))
+          .padding(EdgeInsets(top: -6, leading: -6, bottom: -6, trailing: 0))
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 3) {
           Text(model.title)

@@ -20,7 +20,7 @@ public struct EmojiSet: Sendable {
       "Animals",
       """
       🐶 🐱 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐹 🐰 🐺 🐴 🦄 🦓 🦒 🐘
-      🐪 🦙 🦘 🦍 🦧 🦥 🦦 🦨 🦔 🐿️ 🦇 🐔 🐣 🦆 🦉 🦜 🦚 🦩 🦢 🦃
+      🐪 🦙 🦘 🦍 🦧 🦥 🦦 🦨 🦔 🐿️ 🦇 🐔 🐥 🦆 🦉 🦜 🦚 🦩 🦢 🦃
       🐧 🐢 🐍 🐊 🦖 🦕 🐳 🐬 🐠 🐡 🐙 🦑 🪼 🦀 🦐 🐌 🦋 🐝 🐞 🐛
       🦂
       """
@@ -44,8 +44,8 @@ public struct EmojiSet: Sendable {
     Group(
       "Nature",
       """
-      🌵 🌴 🌲 🪴 🍄 🌻 🌷 🌸 🍀 🍁 🪸 🐚 🌊 🌈 🌞 🌙 ⭐ 🌍 ⚡
-      🔥 ❄️ ⛄
+      🌵 🌴 🌲 🪴 🍄 🌻 🌷 🌸 🍀 🍁 🪸 🐚 🌊 🌈 🌞 🌙 ⭐ 🌍 ⚡ 🔥
+      ❄️ ⛄
       """
     ),
     Group(
@@ -54,13 +54,13 @@ public struct EmojiSet: Sendable {
       🚀 🛸 🚁 🚂 🚌 🚒 🚜 🏎️ 🛵 🚲 ⛵ 🛶 🎡 🎢 🎠 🎪 ⛺
       """
     ),
-    Group("Characters", "🤖 👻 👾 👽 🎃 🧙 🧞 🥷"),
+    Group("Characters", "🤖 👻 👾 👽 🎃 🐲 🧙 🧞 🥷 💩"),
   ])
 
   public static let campaigns = EmojiSet(groups: [
     Group("Landscapes", "🏔️ 🌋 🏜️ 🏝️ 🏞️ 🌄 🌌 🌉 🧊"),
     Group("Great works", "🏛️ 🏰 🏯 🗿 🗽 🗼 🏟️ 🏗️"),
-    Group("Expeditions", "🧭 🗺️ 🪐 🛰️ 🚢 ⚓ 🏴‍☠️ 🦅 🦣"),
+    Group("Expeditions", "🧳 🗺️ 🪐 🛰️ 🚢 ⚓ 🏴‍☠️ 🦅 🦣"),
     Group("Quests", "⚔️ 🛡️ 🏹 👑 🐉 🏺 📜"),
   ])
 
