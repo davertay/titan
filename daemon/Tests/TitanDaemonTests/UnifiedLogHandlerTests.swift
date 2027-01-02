@@ -2,48 +2,55 @@
   import Foundation
   import Logging
   import OSLog
+  import Synchronization
   import Testing
 
   @testable import TitanDaemon
 
   @Suite(.timeLimit(.minutes(1)))
-  struct UnifiedLogHandlerTests {
-    /// Unique, so that the test finds only its own entries.
-    private let label = UUID().uuidString
+  final class UnifiedLogHandlerTests: Sendable {
+    private let entries = Mutex<[(text: String, type: OSLogType)]>([])
 
     @Test
     func writesReadableTextWithMetadata() throws {
       var logger = logger
       logger[metadataKey: "session"] = "s1"
-      logger.info("Launched \(label)", metadata: ["pid": "42"])
+      logger.info("Launched", metadata: ["pid": "42"])
       logger.warning("Failed", error: CocoaError(.fileNoSuchFile), metadata: ["session": "s2"])
-      let texts = try entries().map(\.composedMessage)
+      let texts = entries.withLock { $0.map(\.text) }
       try #require(texts.count == 2)
-      #expect(texts[0] == "pid=42 session=s1 Launched \(label)")
+      #expect(texts[0] == "pid=42 session=s1 Launched")
       #expect(texts[1].hasPrefix("error="))
       #expect(texts[1].hasSuffix("session=s2 Failed"))
     }
 
     @Test
-    func savesInfoAtDefaultLevel() throws {
+    func savesInfoAtDefaultLevel() {
       var logger = logger
       logger.logLevel = .trace
       for level in Logging.Logger.Level.allCases { logger.log(level: level, "\(level)") }
-      let levels = Dictionary(uniqueKeysWithValues: try entries().map { ($0.composedMessage, $0.level) })
-      #expect(levels["info"] == .notice)
-      #expect(levels["notice"] == .notice)
+      let levels = entries.withLock { Dictionary(uniqueKeysWithValues: $0.map { ($0.text, $0.type) }) }
+      #expect(levels["trace"] == .debug)
+      #expect(levels["debug"] == .debug)
+      #expect(levels["info"] == .default)
+      #expect(levels["notice"] == .default)
       #expect(levels["warning"] == .error)
       #expect(levels["error"] == .error)
       #expect(levels["critical"] == .fault)
     }
 
-    private var logger: Logging.Logger {
-      Logging.Logger(label: label) { UnifiedLogHandler(label: $0) }
+    @Test
+    func dropsDebugBelowDefaultLogLevel() {
+      logger.debug("Not emitted")
+      #expect(entries.withLock { $0.isEmpty })
     }
 
-    private func entries() throws -> [OSLogEntryLog] {
-      let filter = NSPredicate(format: "subsystem == %@ AND category == %@", "com.handinclaw.titan.daemon", label)
-      return try OSLogStore(scope: .currentProcessIdentifier).getEntries(matching: filter).compactMap { $0 as? OSLogEntryLog }
+    private var logger: Logging.Logger {
+      Logging.Logger(label: "test") { _ in
+        UnifiedLogHandler { type, text in
+          self.entries.withLock { $0.append((text, type)) }
+        }
+      }
     }
   }
 #endif

@@ -57,6 +57,10 @@ function daemonMessageHasUnknown(message: DaemonMessage): boolean {
   switch (message.type) {
     case "command":
       return commandHasUnknown(message.command);
+    case "resume":
+    case "acknowledgement":
+    case "heartbeat":
+      return false;
     case "unknown":
       return true;
   }
@@ -65,6 +69,7 @@ function daemonMessageHasUnknown(message: DaemonMessage): boolean {
 function hostMessageHasUnknown(message: HostMessage): boolean {
   switch (message.type) {
     case "register":
+    case "heartbeat":
       return false;
     case "event":
       return eventHasUnknown(message.event);

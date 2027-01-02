@@ -1,12 +1,19 @@
 import SwiftUI
 
-/// A grid of every emoji in `EmojiSet`, sized for a popover.
+/// A grid of every emoji in an `EmojiSet`, sized for a popover.
 public struct EmojiPickerView: View {
+  private let emojiSet: EmojiSet
   private let selection: String
   private let onPicked: (String) -> Void
   private let onShuffleTapped: () -> Void
 
-  public init(selection: String, onPicked: @escaping (String) -> Void, onShuffleTapped: @escaping () -> Void) {
+  public init(
+    emojiSet: EmojiSet,
+    selection: String,
+    onPicked: @escaping (String) -> Void,
+    onShuffleTapped: @escaping () -> Void
+  ) {
+    self.emojiSet = emojiSet
     self.selection = selection
     self.onPicked = onPicked
     self.onShuffleTapped = onShuffleTapped
@@ -25,7 +32,7 @@ public struct EmojiPickerView: View {
       ScrollViewReader { proxy in
         ScrollView {
           VStack(alignment: .leading, spacing: 14) {
-            ForEach(EmojiSet.groups) { group in
+            ForEach(emojiSet.groups) { group in
               VStack(alignment: .leading, spacing: 4) {
                 Text(group.title)
                   .font(.system(size: 12, weight: .semibold))
@@ -81,13 +88,17 @@ private struct EmojiCellView: View {
 }
 
 #if DEBUG
-  /// The whole set at the size a workflow card shows it, for spotting lookalikes.
+  /// A whole set at the size a card shows it, for spotting lookalikes.
   public struct EmojiSetView: View {
-    public init() {}
+    private let emojiSet: EmojiSet
+
+    public init(emojiSet: EmojiSet) {
+      self.emojiSet = emojiSet
+    }
 
     public var body: some View {
       VStack(alignment: .leading, spacing: 12) {
-        ForEach(EmojiSet.groups) { group in
+        ForEach(emojiSet.groups) { group in
           Text("\(group.title) (\(group.emojis.count))")
             .font(.headline)
           LazyVGrid(columns: Array(repeating: GridItem(.fixed(48), spacing: 6), count: 20), alignment: .leading, spacing: 6) {
@@ -111,14 +122,18 @@ private struct EmojiCellView: View {
     @Previewable
     @State
     var selection = "🦊"
-    EmojiPickerView(selection: selection) {
+    EmojiPickerView(emojiSet: .workflows, selection: selection) {
       selection = $0
     } onShuffleTapped: {
-      selection = EmojiSet.all.randomElement()!
+      selection = EmojiSet.workflows.all.randomElement()!
     }
   }
 
-  #Preview("Whole set") {
-    EmojiSetView()
+  #Preview("Workflows") {
+    EmojiSetView(emojiSet: .workflows)
+  }
+
+  #Preview("Campaigns") {
+    EmojiSetView(emojiSet: .campaigns)
   }
 #endif

@@ -1,6 +1,12 @@
 import { describeError } from "./describe-error.ts";
 import type { Driver } from "./driver.ts";
-import type { DaemonMessageCommand, ErrorCode, HostEvent, HostMessage } from "./generated/host-protocol.ts";
+import type {
+  DaemonMessageCommand,
+  ErrorCode,
+  HostEvent,
+  HostMessage,
+  HostMessageEvent,
+} from "./generated/host-protocol.ts";
 import { typeName } from "./json-coding.ts";
 
 type State = "notStarted" | "starting" | "idle" | "runningTurn";
@@ -20,19 +26,55 @@ const promptRefusals: Record<Exclude<State, "idle">, string> = {
   runningTurn: "a turn is already running",
 };
 
-/** Carries out the daemon's commands with a driver, and reports each one as numbered events. */
+export type Send = (message: HostMessage) => void;
+
+/**
+ * Carries out the daemon's commands with a driver, and reports each one as numbered events. It needs no connection to
+ * exist or to carry on with a turn. It keeps each event until the daemon has saved it, and resends it on a new connection.
+ */
 export class Session {
+  readonly id: string;
   readonly #driver: Driver;
-  readonly #send: (message: HostMessage) => void;
+  #send: Send | undefined;
   #state: State = "notStarted";
   #lastSeq = 0;
+  #unacknowledged: HostMessageEvent[] = [];
+  readonly #receivedCommandIds = new Set<string>();
 
-  constructor(driver: Driver, send: (message: HostMessage) => void) {
+  constructor(id: string, driver: Driver) {
+    this.id = id;
     this.#driver = driver;
-    this.#send = send;
   }
 
+  /** Every event the daemon hasn't said it saved, oldest first. */
+  get unacknowledged(): readonly HostMessageEvent[] {
+    return this.#unacknowledged;
+  }
+
+  /** Discards every event up to and including this `seq`. */
+  acknowledge(seq: number): void {
+    this.#unacknowledged = this.#unacknowledged.filter((event) => event.seq > seq);
+  }
+
+  /**
+   * Sends every event after this `seq`, and then each new one, to this connection instead of any earlier one. The daemon
+   * has the events up to and including `seq`, so they are discarded.
+   */
+  resume(seq: number, send: Send): void {
+    this.acknowledge(seq);
+    this.#send = send;
+    for (const event of this.#unacknowledged) send(event);
+  }
+
+  /** Does nothing if another connection has replaced this one. */
+  detach(send: Send): void {
+    if (this.#send === send) this.#send = undefined;
+  }
+
+  /** Ignores a command it has received before, because the original's events are resent if the daemon needs them. */
   async handle({ id, command }: DaemonMessageCommand): Promise<void> {
+    if (this.#receivedCommandIds.has(id)) return;
+    this.#receivedCommandIds.add(id);
     switch (command.type) {
       case "startSession":
         return this.#startSession(id);
@@ -76,6 +118,8 @@ export class Session {
 
   #emit(commandId: string, event: HostEvent): void {
     this.#lastSeq += 1;
-    this.#send({ type: "event", seq: this.#lastSeq, commandId, event });
+    const message: HostMessageEvent = { type: "event", seq: this.#lastSeq, commandId, event };
+    this.#unacknowledged.push(message);
+    this.#send?.(message);
   }
 }

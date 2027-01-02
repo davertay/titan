@@ -1,5 +1,5 @@
 {
-  "type": "heartbeat",
+  "type": "metrics",
   "uptime": 12.5,
   "details": {
     "count": 3,

@@ -11,9 +11,21 @@ export const protocolVersion = 1;
 /** The WebSocket close code the daemon uses to refuse an unsupported protocol version. */
 export const unsupportedVersionCloseCode = 4001;
 
+/** The longest message the host can send. The daemon drops a connection that sends a longer one. */
+export const maxHostMessageBytes = 65536;
+
+/** How often each side sends a `heartbeat`. */
+export const heartbeatIntervalSeconds = 15;
+
+/** How long a session outlives its connection. After this, the host exits and the daemon ends the session. */
+export const reconnectLimitMinutes = 5;
+
 /** A message from the daemon to the host. */
 export type DaemonMessage =
   | DaemonMessageCommand
+  | DaemonMessageResume
+  | DaemonMessageAcknowledgement
+  | DaemonMessageHeartbeat
   /** A `type` this version of the schema doesn't know, kept as its original JSON. */
   | { type: "unknown"; raw: JSONValue };
 
@@ -25,6 +37,24 @@ export type DaemonMessageCommand = {
   command: HostCommand;
 };
 
+/** The daemon's answer to `register`. The host forgets every event up to and including this `seq`, and resends the rest. */
+export type DaemonMessageResume = {
+  type: "resume";
+  /** The last event the daemon has saved for the session, or 0 if none. */
+  seq: number;
+};
+
+/** Every event up to and including this `seq` is saved, so the host can forget them. */
+export type DaemonMessageAcknowledgement = {
+  type: "acknowledgement";
+  seq: number;
+};
+
+/** Shows that the daemon is still there. Sent at a fixed interval, whatever else is sent. */
+export type DaemonMessageHeartbeat = {
+  type: "heartbeat";
+};
+
 export function decodeDaemonMessage(json: JSONValue, path = ""): DaemonMessage {
   const object = coding.object(json, path);
   switch (coding.required(object, "type", coding.string, path)) {
@@ -34,6 +64,18 @@ export function decodeDaemonMessage(json: JSONValue, path = ""): DaemonMessage {
         id: coding.required(object, "id", coding.string, path),
         command: coding.required(object, "command", decodeHostCommand, path),
       };
+    case "resume":
+      return {
+        type: "resume",
+        seq: coding.required(object, "seq", coding.integer, path),
+      };
+    case "acknowledgement":
+      return {
+        type: "acknowledgement",
+        seq: coding.required(object, "seq", coding.integer, path),
+      };
+    case "heartbeat":
+      return { type: "heartbeat" };
     default:
       return { type: "unknown", raw: json };
   }
@@ -47,6 +89,18 @@ export function encodeDaemonMessage(value: DaemonMessage): JSONValue {
         id: value.id,
         command: encodeHostCommand(value.command),
       };
+    case "resume":
+      return {
+        type: "resume",
+        seq: value.seq,
+      };
+    case "acknowledgement":
+      return {
+        type: "acknowledgement",
+        seq: value.seq,
+      };
+    case "heartbeat":
+      return { type: "heartbeat" };
     case "unknown":
       return value.raw;
   }
@@ -57,6 +111,7 @@ export type HostMessage =
   | HostMessageRegister
   | HostMessageEvent
   | HostMessageDiagnostic
+  | HostMessageHeartbeat
   /** A `type` this version of the schema doesn't know, kept as its original JSON. */
   | { type: "unknown"; raw: JSONValue };
 
@@ -87,6 +142,11 @@ export type HostMessageDiagnostic = {
   line?: number;
 };
 
+/** Shows that the host is still there. Sent at a fixed interval, whatever else is sent. */
+export type HostMessageHeartbeat = {
+  type: "heartbeat";
+};
+
 export function decodeHostMessage(json: JSONValue, path = ""): HostMessage {
   const object = coding.object(json, path);
   switch (coding.required(object, "type", coding.string, path)) {
@@ -111,6 +171,8 @@ export function decodeHostMessage(json: JSONValue, path = ""): HostMessage {
         ...coding.optional(object, "file", coding.string, path),
         ...coding.optional(object, "line", coding.integer, path),
       };
+    case "heartbeat":
+      return { type: "heartbeat" };
     default:
       return { type: "unknown", raw: json };
   }
@@ -139,6 +201,8 @@ export function encodeHostMessage(value: HostMessage): JSONValue {
         ...coding.encodeOptional("file", value.file, (field) => field),
         ...coding.encodeOptional("line", value.line, (field) => field),
       };
+    case "heartbeat":
+      return { type: "heartbeat" };
     case "unknown":
       return value.raw;
   }
