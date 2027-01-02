@@ -1,3 +1,4 @@
+import Dependencies
 import Foundation
 import HostProtocol
 import Synchronization
@@ -61,9 +62,17 @@ final class TestHostProcess: RunningHost {
 /// A host played by the test over a real WebSocket.
 final class TestHost: Sendable {
   private let task: URLSessionWebSocketTask
-  private let lastSeq = Mutex(0)
+  private let lastSeq: Mutex<Int>
+  private let receivedCommandIDs: Mutex<Set<String>>
+  /// A receive that began during a ping. The next call to `receive` takes its message.
+  private let pendingReceive = Mutex(Task<DaemonMessage, any Error>?.none)
 
-  init(port: Int, token: HostToken) {
+  /// - Parameters:
+  ///   - previous: The host's earlier connection, whose commands it ignores if they are repeated.
+  ///   - lastSeq: The last event already sent, if it wasn't sent by `previous`.
+  init(port: Int, token: HostToken, after previous: TestHost? = nil, lastSeq: Int = 0) {
+    self.lastSeq = Mutex(previous?.lastSeq.withLock { $0 } ?? lastSeq)
+    receivedCommandIDs = Mutex(previous?.receivedCommandIDs.withLock { $0 } ?? [])
     task = URLSession.shared.webSocketTask(with: request(path: "/host", port: port, authorization: "Bearer \(token.rawValue)"))
     task.resume()
   }
@@ -81,9 +90,52 @@ final class TestHost: Sendable {
   }
 
   func nextCommand() async throws -> DaemonMessage.Command {
-    guard case .string(let text) = try await task.receive() else { throw UnexpectedMessage() }
-    guard case .command(let command) = try JSONDecoder().decode(DaemonMessage.self, from: Data(text.utf8)) else { throw UnexpectedMessage() }
+    guard case .command(let command) = try await nextMessage() else { throw UnexpectedMessage() }
     return command
+  }
+
+  /// The `seq` in the daemon's answer to `register`. Call it before anything else that receives.
+  func nextResume() async throws -> Int {
+    guard case .resume(let resume) = try await receive() else { throw UnexpectedMessage() }
+    return resume.seq
+  }
+
+  /// Skips repeated commands, `resume`, and acknowledgements and heartbeats, which can arrive at any time.
+  private func nextMessage() async throws -> DaemonMessage {
+    while true {
+      switch try await receive() {
+      case .resume, .acknowledgement, .heartbeat: continue
+      case .command(let command) where !receivedCommandIDs.withLock({ $0.insert(command.id).inserted }): continue
+      case let message: return message
+      }
+    }
+  }
+
+  private func receive() async throws -> DaemonMessage {
+    if let pending = pendingReceive.withLock({ $0.take() }) { return try await pending.value }
+    return try await Self.receive(from: task)
+  }
+
+  private static func receive(from task: URLSessionWebSocketTask) async throws -> DaemonMessage {
+    guard case .string(let text) = try await task.receive() else { throw UnexpectedMessage() }
+    return try JSONDecoder().decode(DaemonMessage.self, from: Data(text.utf8))
+  }
+
+  /// Advances the clock by this many heartbeats, and answers each one. Skips anything else that arrives.
+  func exchangeHeartbeats(_ count: Int, on clock: TestClock<Duration>) async throws {
+    for _ in 1...count {
+      await clock.advance(by: HostConnection.heartbeatInterval)
+      while try await receive() != .heartbeat {}
+      try await send(.heartbeat)
+      try await waitUntilRead()
+    }
+  }
+
+  /// Waits until the daemon has read everything sent so far, because only then does it answer a ping. URLSession handles the
+  /// answer only while something is receiving.
+  private func waitUntilRead() async throws {
+    pendingReceive.withLock { [task] in $0 = $0 ?? Task { try await Self.receive(from: task) } }
+    try await task.sendPing()
   }
 
   /// Waits for a prompt and returns its text with the command to answer.
@@ -109,11 +161,11 @@ final class TestHost: Sendable {
     try await task.send(message)
   }
 
-  /// Waits for the daemon to close the connection. Any other message is an error.
+  /// Waits for the daemon to close the connection. Any message that `nextMessage` doesn't skip is an error.
   func closure() async throws -> Closure {
     do {
-      _ = try await task.receive()
-    } catch {
+      _ = try await nextMessage()
+    } catch let error where !(error is UnexpectedMessage || error is DecodingError) {
       return Closure(code: task.closeCode.rawValue, reason: String(decoding: task.closeReason ?? Data(), as: UTF8.self))
     }
     throw UnexpectedMessage()

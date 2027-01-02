@@ -50,7 +50,7 @@ struct ConnectionServerTests {
     let hostTokens = InMemoryHostTokenStore()
     try await withDaemon(hostTokens: hostTokens) { port in
       #expect(await upgradeStatus(path: "/host", port: port, authorization: "Bearer host-token") == 401)
-      hostTokens.add(testHostToken, for: idleHostSession())
+      hostTokens.add(testHostToken.hash, for: idleHostSession())
       #expect(await upgradeStatus(path: "/host", port: port, authorization: "Bearer host-token") == 101)
     }
   }
@@ -197,7 +197,7 @@ struct ConnectionServerTests {
 
   private func storeWithTestToken() -> InMemoryHostTokenStore {
     let store = InMemoryHostTokenStore()
-    store.add(testHostToken, for: idleHostSession())
+    store.add(testHostToken.hash, for: idleHostSession())
     return store
   }
 

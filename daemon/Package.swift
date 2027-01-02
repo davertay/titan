@@ -40,6 +40,7 @@ let package = Package(
     .target(
       name: "DaemonStore",
       dependencies: [
+        "HostProtocol",
         .product(name: "ClientProtocol", package: "core"),
         .product(name: "DaemonEvents", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
@@ -53,6 +54,7 @@ let package = Package(
       name: "DaemonStoreTests",
       dependencies: [
         "DaemonStore",
+        "HostProtocol",
         .product(name: "ClientProtocol", package: "core"),
         .product(name: "CustomDump", package: "swift-custom-dump"),
         .product(name: "DaemonEvents", package: "core"),
@@ -92,6 +94,7 @@ let package = Package(
         .product(name: "ClientProtocol", package: "core"),
         .product(name: "Logging", package: "swift-log"),
         .product(name: "ServiceLifecycle", package: "swift-service-lifecycle"),
+        .product(name: "UnixSignals", package: "swift-service-lifecycle"),
       ]
     ),
     .executableTarget(

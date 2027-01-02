@@ -18,6 +18,10 @@ protocol AgentSession: Sendable {
   /// Does nothing if the session has already ended.
   func end(reason: String) async
 
+  /// Saves the session for the next daemon. A running turn carries on, but its stream throws `AgentSessionError.daemonRestarting`.
+  /// - Parameter reason: Why the session ends instead, if it is still starting. No client has its ID yet.
+  func leave(reason: String) async
+
   /// Returns once the session has ended, whether through `end(reason:)` or by itself, and nothing it started is left running.
   func waitUntilEnded() async
 }
@@ -31,6 +35,8 @@ enum AgentSessionError: Error, Hashable, LocalizedError {
   case busy
   case turnFailed(reason: String)
   case ended(reason: String)
+  /// The turn carries on without its client.
+  case daemonRestarting
 
   var errorDescription: String? {
     switch self {
@@ -38,6 +44,7 @@ enum AgentSessionError: Error, Hashable, LocalizedError {
     case .busy: "The session is still working on an earlier prompt."
     case .turnFailed(let reason): "The turn failed: \(reason)"
     case .ended(let reason): "The session ended: \(reason)"
+    case .daemonRestarting: "The daemon is restarting. The turn carries on, but the rest of its reply won't arrive here."
     }
   }
 }

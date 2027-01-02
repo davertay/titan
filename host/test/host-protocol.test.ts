@@ -4,8 +4,11 @@ import {
   decodeHostMessage,
   encodeDaemonMessage,
   encodeHostMessage,
+  heartbeatIntervalSeconds,
   type HostEvent,
+  maxHostMessageBytes,
   protocolVersion,
+  reconnectLimitMinutes,
   unsupportedVersionCloseCode,
 } from "../src/generated/host-protocol.ts";
 import { DecodingError } from "../src/json-coding.ts";
@@ -33,6 +36,9 @@ describe("examples", () => {
 test("has the protocol's constants", () => {
   expect(protocolVersion).toBe(1);
   expect(unsupportedVersionCloseCode).toBe(4001);
+  expect(maxHostMessageBytes).toBe(65_536);
+  expect(heartbeatIntervalSeconds).toBe(15);
+  expect(reconnectLimitMinutes).toBe(5);
 });
 
 describe("unknown types", () => {
