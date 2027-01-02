@@ -1,7 +1,8 @@
-.PHONY: help check-tools build app daemon host test test-app test-core test-daemon test-host test-scripts run-daemon lint format protocol screenshot
+.PHONY: help check-tools check-dependencies build app daemon host test test-app test-core test-daemon test-host test-scripts run-daemon lint format protocol screenshot
 
 help:
 	@echo "make check-tools - check that installed tools match the pinned versions"
+	@echo "make check-dependencies - check Swift package pins and Bun typings"
 	@echo "make build - build the app, daemon and host"
 	@echo "make app - build the Xcode app"
 	@echo "make daemon - build titand and titanctl"
@@ -11,15 +12,18 @@ help:
 	@echo "make test-app - test the features package"
 	@echo "make test-core - test the core package"
 	@echo "make test-daemon - compile the host and test the daemon package"
-	@echo "make test-scripts - test the host protocol generator"
+	@echo "make test-scripts - test the host protocol generator and dependency check"
 	@echo "make test-host - compile, type check and test the host project"
-	@echo "make lint - check formatting, comments and the host protocol"
+	@echo "make lint - check dependencies, formatting, comments and the host protocol"
 	@echo "make format - fix formatting in place"
 	@echo "make protocol - regenerate the host protocol types from the schema"
 	@echo "make screenshot [SCREEN=id] [OUTPUT=path] - launch the app and save a PNG of its window"
 
 check-tools:
 	@./scripts/check-tools.sh
+
+check-dependencies:
+	./scripts/check-dependencies.py
 
 build: app daemon host
 
@@ -53,11 +57,12 @@ test-daemon: host
 
 test-scripts:
 	./scripts/test-generate-host-protocol.py
+	./scripts/test-check-dependencies.py
 
 test-host: host
 	cd host && bun run typecheck && bun test
 
-lint: check-tools
+lint: check-dependencies check-tools
 	./scripts/lint.sh lint
 	./scripts/lint-comments.py
 	./scripts/generate-host-protocol.py --check
