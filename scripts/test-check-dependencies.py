@@ -108,6 +108,13 @@ let package = Package(name: "{package}", dependencies: [
             (self.root / package / "Package.resolved").unlink()
         self.check(f"{WORKSPACE_LOCK}: shared resolves to revision old, but features/Package.resolved has revision new")
 
+    def test_revision_drift_with_same_version(self):
+        self.write_lock("daemon/Package.resolved", version="1.12.0", revision="first")
+        self.write_lock("features/Package.resolved", version="1.12.0", revision="first")
+        self.check()
+        self.write_lock("features/Package.resolved", version="1.12.0", revision="second")
+        self.check("features/Package.resolved: shared resolves to revision second, but daemon/Package.resolved has revision first")
+
     def test_lock_must_match_exact_pin(self):
         self.write_manifest("core", "exact", "1.13.0")
         self.check("core/Package.resolved: shared is resolved to version 1.12.0", "requires exact: '1.13.0'")

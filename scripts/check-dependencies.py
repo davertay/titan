@@ -84,15 +84,15 @@ def resolved_pins(root, path):
     try:
         for pin in data["pins"]:
             identity, state = pin["identity"], pin["state"]
-            version = state.get("version")
             if not isinstance(identity, str):
                 raise ValueError("expected a package identity")
-            if isinstance(version, str) and version:
-                pins[identity.lower()] = ("version", version)
-            elif version is None and isinstance(state.get("revision"), str) and state["revision"]:
-                pins[identity.lower()] = ("revision", state["revision"])
-            else:
+            version, revision = state.get("version"), state.get("revision")
+            for kind, value in (("version", version), ("revision", revision)):
+                if value is not None and (not isinstance(value, str) or not value):
+                    raise ValueError(f"{identity}: invalid {kind}")
+            if version is None and revision is None:
                 raise ValueError(f"{identity}: expected a version or revision")
+            pins[identity.lower()] = (version, revision)
     except (AttributeError, KeyError, TypeError, ValueError) as error:
         raise ValueError(f"{path}: invalid resolved pins: {error}") from error
     return pins
@@ -100,23 +100,33 @@ def resolved_pins(root, path):
 
 def check_resolved(root, manifests):
     seen = {}
+    revisions = {}
     paths = {path.with_suffix(".resolved"): requirements for path, requirements in manifests.items()}
     paths[WORKSPACE_LOCK] = {}
     for path, requirements in paths.items():
         if not (root / path).exists():
             continue
         pins = resolved_pins(root, path)
-        for identity, (kind, value) in pins.items():
+        for identity, (version, revision) in pins.items():
+            kind, value = ("revision", revision) if version is None else ("version", version)
             first_path, first_kind, first_value = seen.setdefault(identity, (path, kind, value))
-            if (first_kind, first_value) != (kind, value):
+            if (kind, value) != (first_kind, first_value):
                 yield f"{path}: {identity} resolves to {kind} {value}, but {first_path} has {first_kind} {first_value}"
+            if version is not None and revision is not None:
+                first_path, first_revision = revisions.setdefault(identity, (path, revision))
+                if revision != first_revision:
+                    yield f"{path}: {identity} resolves to revision {revision}, but {first_path} has revision {first_revision}"
         for url, (requirement, exact) in requirements.items():
             if requirement != "exact":
                 continue
             identity = url.rsplit("/", 1)[-1]
-            pin = pins.get(identity)
-            if pin != ("version", exact):
-                actual = f"resolved to {pin[0]} {pin[1]}" if pin else "missing"
+            version, revision = pins.get(identity, (None, None))
+            if version != exact:
+                actual = "missing"
+                if version is not None:
+                    actual = f"resolved to version {version}"
+                elif revision is not None:
+                    actual = f"resolved to revision {revision}"
                 manifest = path.with_suffix(".swift")
                 yield f"{path}: {identity} is {actual}; {manifest} requires exact: {exact!r}"
 
