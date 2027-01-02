@@ -1,2 +1,4 @@
 [test]
 preload = ["./test/diagnostics.ts"]
+coverageSkipTestFiles = true
+coveragePathIgnorePatterns = ["src/generated/**", "test/**"]

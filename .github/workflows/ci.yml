@@ -19,8 +19,8 @@ jobs:
           bun-version-file: host/package.json
       - name: Formatter version
         run: swift format --version
-      - name: Lint and test scripts and host
-        run: make lint test-scripts test-host
+      - name: Lint, test scripts and report host coverage
+        run: make lint test-scripts coverage-host
 
   test-core:
     name: Core package
@@ -29,8 +29,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Select Xcode
         run: sudo xcodes select "$(cat .xcode-version)"
-      - name: Build and test
-        run: make test-core
+      - name: Test with coverage
+        run: make coverage-core
 
   test-daemon:
     name: Daemon package
@@ -42,8 +42,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: host/package.json
-      - name: Build and test
-        run: make test-daemon
+      - name: Test with coverage
+        run: make coverage-daemon
 
   test-features:
     name: Features package
@@ -52,8 +52,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Select Xcode
         run: sudo xcodes select "$(cat .xcode-version)"
-      - name: Build and test
-        run: make test-app
+      - name: Test with coverage
+        run: make coverage-app
 
   build-app:
     name: Xcode app

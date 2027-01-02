@@ -1,4 +1,5 @@
 .PHONY: help check-tools build app daemon host test test-app test-core test-daemon test-host test-scripts run-daemon lint format protocol screenshot
+.PHONY: coverage coverage-app coverage-core coverage-daemon coverage-host
 
 help:
 	@echo "make check-tools - check that installed tools match the pinned versions"
@@ -11,8 +12,13 @@ help:
 	@echo "make test-app - test the features package"
 	@echo "make test-core - test the core package"
 	@echo "make test-daemon - compile the host and test the daemon package"
-	@echo "make test-scripts - test the host protocol generator"
+	@echo "make test-scripts - test the host protocol generator and coverage reporter"
 	@echo "make test-host - compile, type check and test the host project"
+	@echo "make coverage - report line coverage for all packages and the host"
+	@echo "make coverage-app - test and report coverage for the features package"
+	@echo "make coverage-core - test and report coverage for the core package"
+	@echo "make coverage-daemon - compile the host, then test and report coverage for the daemon package"
+	@echo "make coverage-host - compile, type check, test and report coverage for the host project"
 	@echo "make lint - check formatting, comments and the host protocol"
 	@echo "make format - fix formatting in place"
 	@echo "make protocol - regenerate the host protocol types from the schema"
@@ -53,9 +59,28 @@ test-daemon: host
 
 test-scripts:
 	./scripts/test-generate-host-protocol.py
+	./scripts/test-coverage-summary.py
 
 test-host: host
 	cd host && bun run typecheck && bun test
+
+coverage: coverage-app coverage-core coverage-daemon coverage-host
+
+coverage-app:
+	cd features && swift test --enable-code-coverage
+	report="$$(cd features && swift test --show-codecov-path)" && ./scripts/coverage-summary.py --swift "Features (Swift)" features "$$report"
+
+coverage-core:
+	cd core && swift test --enable-code-coverage
+	report="$$(cd core && swift test --show-codecov-path)" && ./scripts/coverage-summary.py --swift "Core (Swift)" core "$$report"
+
+coverage-daemon: host
+	cd daemon && swift test --enable-code-coverage
+	report="$$(cd daemon && swift test --show-codecov-path)" && ./scripts/coverage-summary.py --swift "Daemon (Swift)" daemon "$$report"
+
+coverage-host: host
+	cd host && bun run typecheck && bun test --coverage --coverage-reporter=lcov --coverage-dir=coverage
+	./scripts/coverage-summary.py --lcov "Host (TypeScript)" host/coverage/lcov.info
 
 lint: check-tools
 	./scripts/lint.sh lint

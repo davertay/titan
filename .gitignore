@@ -21,6 +21,7 @@ xcuserdata/
 # Bun
 node_modules/
 /host/dist/
+/host/coverage/
 
 # Screenshots
 /tmp/
