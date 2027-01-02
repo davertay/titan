@@ -12,6 +12,8 @@ struct CommandRecord: Hashable, Sendable {
   var contentHash: String
   /// A `CommandOutcome` as JSON.
   var outcome: String
+  /// The sequence number of the last event that the command appended, if any.
+  var lastEvent: Int?
   var createdAt: Date
 
   /// Ignores the order of keys, because a client can encode a retry in a different order.

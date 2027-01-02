@@ -10,6 +10,7 @@ let package = Package(
     .library(name: "Core", targets: ["Core"]),
     .library(name: "DaemonClient", targets: ["DaemonClient"]),
     .library(name: "DaemonEvents", targets: ["DaemonEvents"]),
+    .library(name: "DaemonSync", targets: ["DaemonSync"]),
     .library(name: "JSONCoding", targets: ["JSONCoding"]),
     .library(name: "WorkflowDatabase", targets: ["WorkflowDatabase"]),
   ],
@@ -51,13 +52,18 @@ let package = Package(
       name: "DaemonClient",
       dependencies: [
         "ClientProtocol",
+        "DaemonEvents",
+        "JSONCoding",
         .product(name: "Dependencies", package: "swift-dependencies"),
       ]
     ),
     .testTarget(
       name: "DaemonClientTests",
       dependencies: [
+        "ClientProtocol",
         "DaemonClient",
+        "DaemonEvents",
+        "JSONCoding",
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
       ]
     ),
@@ -66,6 +72,32 @@ let package = Package(
       name: "DaemonEvents",
       dependencies: [
         "ClientProtocol",
+        .product(name: "SQLiteData", package: "sqlite-data"),
+      ]
+    ),
+
+    .target(
+      name: "DaemonSync",
+      dependencies: [
+        "ClientProtocol",
+        "DaemonClient",
+        "DaemonEvents",
+        "WorkflowDatabase",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
+      ]
+    ),
+    .testTarget(
+      name: "DaemonSyncTests",
+      dependencies: [
+        "ClientProtocol",
+        "DaemonClient",
+        "DaemonEvents",
+        "DaemonSync",
+        "WorkflowDatabase",
+        .product(name: "CustomDump", package: "swift-custom-dump"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]
     ),
@@ -82,6 +114,7 @@ let package = Package(
     .target(
       name: "WorkflowDatabase",
       dependencies: [
+        "DaemonEvents",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]
