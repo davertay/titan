@@ -24,9 +24,9 @@ actor HostSession: AgentSession {
   private enum Connection {
     case awaited
     case open(id: Int, messages: AsyncStream<DaemonMessage>.Continuation)
-    /// The session is waiting for its host to come back.
-    case lost(id: Int, limit: Task<Void, any Error>)
-    /// The session has ended, or is left to the next daemon.
+    /// The session is waiting for its host to come back. No `id` means that the connection was to an earlier daemon.
+    case lost(id: Int?, limit: Task<Void, any Error>)
+    case leftToNextDaemon
     case closed
   }
 
@@ -41,8 +41,7 @@ actor HostSession: AgentSession {
   private let onEnd: @Sendable () -> Void
   private let starting = AsyncThrowingStream<Never, any Error>.makeStream()
   private var state = State.waitingForHost
-  /// Whether a client can have the session's ID. The session is saved by then.
-  private var isStarted = false
+  private var isSaved = false
   private var connection = Connection.awaited
   private var connectionCount = 0
   /// Saved commands without a saved final event, oldest first. A reconnected host gets them all again.
@@ -51,13 +50,12 @@ actor HostSession: AgentSession {
   private var lastSeq = 0
   private var lastSavedSeq = 0
   private var unsavedEvents: [HostMessage.Event] = []
-  /// Runs while there are unsaved events.
-  private var saving: Task<Void, Never>?
+  private var savingEvents: Task<Void, Never>?
   private var endWaiters: [CheckedContinuation<Void, Never>] = []
   private var startLimit: Task<Void, any Error>?
   private var launching: Task<Void, any Error>?
-  private var recording: Task<Void, any Error>?
-  private var removing: Task<Void, Never>?
+  private var savingSession: Task<Void, any Error>?
+  private var removingSession: Task<Void, Never>?
   private var host: (any RunningHost)?
   private var stopping: Task<Void, Never>?
 
@@ -84,7 +82,7 @@ actor HostSession: AgentSession {
     self.logger = logger
     self.onEnd = onEnd
     if let saved {
-      isStarted = true
+      isSaved = true
       lastSeq = saved.lastSeq
       lastSavedSeq = saved.lastSeq
       unfinishedCommands = saved.unfinishedCommands
@@ -112,7 +110,7 @@ actor HostSession: AgentSession {
   func waitForReturn() {
     guard case .awaited = connection else { return }
     logger.info("Waiting for the host of a restored session")
-    loseConnection(connectionCount, endReason: "The host didn't return within \(HostProtocolConstants.reconnectLimitMinutes) minutes of the daemon's restart.")
+    loseConnection(nil, endReason: "The host didn't return within \(HostProtocolConstants.reconnectLimitMinutes) minutes of the daemon's restart.")
   }
 
   /// If the host is away, the prompt goes out when it returns.
@@ -132,13 +130,13 @@ actor HostSession: AgentSession {
   }
 
   func leave(reason: String) async {
-    if !isStarted { end(reason: reason) }
+    if !isSaved { end(reason: reason) }
     if !hasEnded {
       logger.info("Leaving a session to the next daemon")
       closeConnection()
-      connection = .closed
-      saving?.cancel()
-      await saving?.value
+      connection = .leftToNextDaemon
+      savingEvents?.cancel()
+      await savingEvents?.value
     }
     // Saving can fail, and the host can exit meanwhile.
     if hasEnded { return await waitUntilEnded() }
@@ -152,18 +150,18 @@ actor HostSession: AgentSession {
     // A launch in progress sets `stopping` only when it finishes.
     _ = await launching?.result
     await stopping?.value
-    await saving?.value
-    await removing?.value
+    await savingEvents?.value
+    await removingSession?.value
   }
 
   /// A client must not get the ID of a session that a restarted daemon wouldn't know.
   private func saveSession() async throws {
     if !hasEnded {
-      let recording = Task { [store, id, tokenHash] in try await store.saveSession(id: id, tokenHash: tokenHash) }
-      self.recording = recording
+      let savingSession = Task { [store, id, tokenHash] in try await store.saveSession(id: id, tokenHash: tokenHash) }
+      self.savingSession = savingSession
       do {
-        try await recording.value
-        isStarted = true
+        try await savingSession.value
+        isSaved = true
       } catch {
         logger.error("Can't save a session", metadata: ["reason": "\(error.localizedDescription)"])
         end(reason: "The daemon couldn't save the session.")
@@ -173,8 +171,8 @@ actor HostSession: AgentSession {
   }
 
   private func removeSession() {
-    removing = Task { [recording, store, id, logger] in
-      _ = await recording?.result
+    removingSession = Task { [savingSession, store, id, logger] in
+      _ = await savingSession?.result
       do {
         try await store.removeSession(id: id)
       } catch {
@@ -229,7 +227,7 @@ actor HostSession: AgentSession {
     }
     lastSeq = event.seq
     unsavedEvents.append(event)
-    if saving == nil { saving = Task { await saveEvents() } }
+    if savingEvents == nil { savingEvents = Task { await saveEvents() } }
     handle(event)
   }
 
@@ -261,14 +259,14 @@ actor HostSession: AgentSession {
     loseConnection(connectionID, endReason: "The host lost its connection and didn't reconnect within \(HostProtocolConstants.reconnectLimitMinutes) minutes.")
   }
 
-  private func loseConnection(_ connectionID: Int, endReason: String) {
+  private func loseConnection(_ connectionID: Int?, endReason: String) {
     connection = .lost(
       id: connectionID,
       limit: clock.after(Self.reconnectLimit) { await self.failReconnect(after: connectionID, reason: endReason) }
     )
   }
 
-  private func failReconnect(after connectionID: Int, reason: String) {
+  private func failReconnect(after connectionID: Int?, reason: String) {
     guard case .lost(connectionID, _) = connection else { return }
     end(reason: reason)
   }
@@ -284,7 +282,7 @@ actor HostSession: AgentSession {
     state = .ended(reason: reason)
     startLimit?.cancel()
     stopHost()
-    saving?.cancel()
+    savingEvents?.cancel()
     onEnd()
     removeSession()
     logger.info("Session ended", metadata: ["reason": "\(reason)"])
@@ -303,14 +301,14 @@ actor HostSession: AgentSession {
   }
 
   private var isLeft: Bool {
-    if case .closed = connection { !hasEnded } else { false }
+    if case .leftToNextDaemon = connection { true } else { false }
   }
 
   private func closeConnection() {
     switch connection {
     case .open(_, let messages): messages.finish()
     case .lost(_, let limit): limit.cancel()
-    case .awaited, .closed: break
+    case .awaited, .leftToNextDaemon, .closed: break
     }
   }
 
@@ -335,7 +333,7 @@ actor HostSession: AgentSession {
         sendToHost(.acknowledgement(.init(seq: last.seq)))
       }
     }
-    saving = nil
+    savingEvents = nil
   }
 
   private func watch(_ host: any RunningHost) {
