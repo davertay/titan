@@ -12,8 +12,6 @@ To run a single test, use `swift test` with a filter from within the package fol
 cd core && swift test --filter "CoreTests/MyTest"
 ```
 
-When upgrading Bun, change `packageManager` and `@types/bun` in `host/package.json` to match.
-
 ## Architecture
 
 Titan is a macOS desktop app and a daemon, with the majority of the code in SPM packages.
