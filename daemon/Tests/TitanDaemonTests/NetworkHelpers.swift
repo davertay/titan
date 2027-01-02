@@ -48,17 +48,11 @@ func silentWebSocket(path: String, port: Int, token: String) async throws -> Int
 
 /// Reads the next chunk from a socket without blocking a cooperative thread.
 func receive(from descriptor: Int32, maxBytes: Int = 1 << 16) async throws -> [UInt8] {
-  var polled = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
   var buffer = [UInt8](repeating: 0, count: maxBytes)
   while true {
-    let ready = poll(&polled, 1, 0)
-    if ready > 0 {
-      let count = recv(descriptor, &buffer, buffer.count, MSG_DONTWAIT)
-      if count >= 0 { return Array(buffer.prefix(count)) }
-      if errno != EAGAIN, errno != EWOULDBLOCK, errno != EINTR {
-        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-      }
-    } else if ready < 0, errno != EINTR {
+    let count = recv(descriptor, &buffer, buffer.count, MSG_DONTWAIT)
+    if count >= 0 { return Array(buffer.prefix(count)) }
+    guard [EAGAIN, EWOULDBLOCK, EINTR].contains(errno) else {
       throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
     try await Task.sleep(for: .milliseconds(5))
