@@ -8,10 +8,15 @@
 
     var metadata: Logging.Logger.Metadata = [:]
     var logLevel = Logging.Logger.Level.info
-    private let log: os.Logger
+    private let write: @Sendable (OSLogType, String) -> Void
 
     init(label: String) {
-      log = os.Logger(subsystem: Self.subsystem, category: label)
+      let log = os.Logger(subsystem: Self.subsystem, category: label)
+      self.init { type, text in log.log(level: type, "\(text, privacy: .public)") }
+    }
+
+    init(write: @escaping @Sendable (OSLogType, String) -> Void) {
+      self.write = write
     }
 
     subscript(metadataKey key: String) -> Logging.Logger.Metadata.Value? {
@@ -20,7 +25,7 @@
     }
 
     func log(event: LogEvent) {
-      log.log(level: Self.type(for: event.level), "\(text(for: event), privacy: .public)")
+      write(Self.type(for: event.level), text(for: event))
     }
 
     private func text(for event: LogEvent) -> String {

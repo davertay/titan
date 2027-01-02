@@ -120,10 +120,11 @@ struct LocalProcessProvisionerTests {
     let tokens = InMemoryHostTokenStore()
     let provisioner = RecordingProvisioner(base: try provisioner(script, environment: ["PATH": "/usr/bin:/bin"]))
     let launcher = withDependencies {
-      $0.continuousClock = clock
+      $0.suspendingClock = clock
       $0.uuid = .init { UUID() }
     } operation: {
-      HostSessionLauncher(tokens: tokens, provisioner: provisioner, logger: log.logger)
+      let sessions = HostSessionFactory(tokens: tokens, store: TestHostMessageStore(), logger: log.logger)
+      return HostSessionLauncher(sessions: sessions, provisioner: provisioner)
     }
     let starting = Task { try await launcher.start() }
     try await log.waitFor("ready")

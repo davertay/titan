@@ -9,12 +9,24 @@ public enum HostProtocolConstants {
   public static let protocolVersion = 1
   /// The WebSocket close code the daemon uses to refuse an unsupported protocol version.
   public static let unsupportedVersionCloseCode = 4001
+  /// The longest message the host can send. The daemon drops a connection that sends a longer one.
+  public static let maxHostMessageBytes = 65536
+  /// How often each side sends a `heartbeat`.
+  public static let heartbeatIntervalSeconds = 15
+  /// How long a session outlives its connection. After this, the host exits and the daemon ends the session.
+  public static let reconnectLimitMinutes = 5
 }
 
 /// A message from the daemon to the host.
 public enum DaemonMessage: Codable, Hashable, Sendable {
   /// Asks the host to do something. The host answers with events that carry the same id.
   case command(Command)
+  /// The daemon's answer to `register`. The host forgets every event up to and including this `seq`, and resends the rest.
+  case resume(Resume)
+  /// Every event up to and including this `seq` is saved, so the host can forget them.
+  case acknowledgement(Acknowledgement)
+  /// Shows that the daemon is still there. Sent at a fixed interval, whatever else is sent.
+  case heartbeat
   /// A `type` this version of the schema doesn't know, kept as its original JSON.
   case unknown(JSONValue)
 
@@ -46,6 +58,51 @@ public enum DaemonMessage: Codable, Hashable, Sendable {
     }
   }
 
+  public struct Resume: Codable, Hashable, Sendable {
+    /// The last event the daemon has saved for the session, or 0 if none.
+    public var seq: Int
+
+    private enum CodingKeys: String, CodingKey {
+      case seq = "seq"
+    }
+
+    public init(seq: Int) {
+      self.seq = seq
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.seq = try container.decode(Int.self, forKey: .seq)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.seq, forKey: .seq)
+    }
+  }
+
+  public struct Acknowledgement: Codable, Hashable, Sendable {
+    public var seq: Int
+
+    private enum CodingKeys: String, CodingKey {
+      case seq = "seq"
+    }
+
+    public init(seq: Int) {
+      self.seq = seq
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.seq = try container.decode(Int.self, forKey: .seq)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.seq, forKey: .seq)
+    }
+  }
+
   private enum TagKey: String, CodingKey {
     case tag = "type"
   }
@@ -54,6 +111,9 @@ public enum DaemonMessage: Codable, Hashable, Sendable {
     let container = try decoder.container(keyedBy: TagKey.self)
     switch try container.decode(String.self, forKey: .tag) {
     case "command": self = .command(try Command(from: decoder))
+    case "resume": self = .resume(try Resume(from: decoder))
+    case "acknowledgement": self = .acknowledgement(try Acknowledgement(from: decoder))
+    case "heartbeat": self = .heartbeat
     default: self = .unknown(try JSONValue(from: decoder))
     }
   }
@@ -64,6 +124,17 @@ public enum DaemonMessage: Codable, Hashable, Sendable {
       var container = encoder.container(keyedBy: TagKey.self)
       try container.encode("command", forKey: .tag)
       try value.encode(to: encoder)
+    case .resume(let value):
+      var container = encoder.container(keyedBy: TagKey.self)
+      try container.encode("resume", forKey: .tag)
+      try value.encode(to: encoder)
+    case .acknowledgement(let value):
+      var container = encoder.container(keyedBy: TagKey.self)
+      try container.encode("acknowledgement", forKey: .tag)
+      try value.encode(to: encoder)
+    case .heartbeat:
+      var container = encoder.container(keyedBy: TagKey.self)
+      try container.encode("heartbeat", forKey: .tag)
     case .unknown(let value):
       try value.encode(to: encoder)
     }
@@ -78,6 +149,8 @@ public enum HostMessage: Codable, Hashable, Sendable {
   case event(Event)
   /// A programming error in the host, or a state it can't continue from. Allowed at any time after `register`.
   case diagnostic(Diagnostic)
+  /// Shows that the host is still there. Sent at a fixed interval, whatever else is sent.
+  case heartbeat
   /// A `type` this version of the schema doesn't know, kept as its original JSON.
   case unknown(JSONValue)
 
@@ -190,6 +263,7 @@ public enum HostMessage: Codable, Hashable, Sendable {
     case "register": self = .register(try Register(from: decoder))
     case "event": self = .event(try Event(from: decoder))
     case "diagnostic": self = .diagnostic(try Diagnostic(from: decoder))
+    case "heartbeat": self = .heartbeat
     default: self = .unknown(try JSONValue(from: decoder))
     }
   }
@@ -208,6 +282,9 @@ public enum HostMessage: Codable, Hashable, Sendable {
       var container = encoder.container(keyedBy: TagKey.self)
       try container.encode("diagnostic", forKey: .tag)
       try value.encode(to: encoder)
+    case .heartbeat:
+      var container = encoder.container(keyedBy: TagKey.self)
+      try container.encode("heartbeat", forKey: .tag)
     case .unknown(let value):
       try value.encode(to: encoder)
     }
