@@ -149,6 +149,38 @@ final class SyncedCopyTests {
   }
 
   @Test
+  func copyIsRebuiltAfterRestoredDatabaseOvertakesClientCursor() async throws {
+    let copy = try openCopy()
+    let daemonFolder = daemonFile.url.deletingLastPathComponent()
+    let backup = folder.appending(path: "backup")
+    try await withJournalDaemon { _, database in
+      try await append(1...3, to: database)
+      try database.close()
+    }
+    try FileManager.default.copyItem(at: daemonFolder, to: backup)
+    try await withJournalDaemon { port, database in
+      try await append(4...9, to: database)
+      try await syncCopy(copy, upTo: 9, port: port)
+    }
+    let oldLogID = try await copy.position?.logID
+
+    try FileManager.default.removeItem(at: daemonFolder)
+    try FileManager.default.moveItem(at: backup, to: daemonFolder)
+    try await withJournalDaemon { port, database in
+      try await database.writer.write {
+        // Stands in for the restore behavior planned in https://github.com/davertay/titan/issues/38.
+        try $0.execute(sql: "UPDATE logIdentity SET id = ?", arguments: [UUID().uuidString])
+      }
+      try await append(104...112, to: database)
+      let syncing = try await startSyncing(copy, port: port)
+      try await waitForEvent(12, in: copy)
+      #expect(try await copy.position?.logID != oldLogID)
+      try expectSameTables(copy, database)
+      try await stop(syncing)
+    }
+  }
+
+  @Test
   func copyIsNotWipedUntilDaemonAnswers() async throws {
     let copy = try openCopy()
     try await withJournalDaemon { port, database in

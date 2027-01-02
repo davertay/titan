@@ -127,6 +127,8 @@ public struct ErrorCode: RawRepresentable, Codable, Hashable, Sendable {
   public static let launchFailed = Self(rawValue: "launchFailed")
   /// Updates may have been sent before the turn failed.
   public static let turnFailed = Self(rawValue: "turnFailed")
+  /// The turn carries on, but no more updates will arrive. The session keeps its ID, and is busy until the turn ends.
+  public static let daemonRestarting = Self(rawValue: "daemonRestarting")
   /// A feature's command broke and changed nothing. Sending it again with the same ID runs it again.
   public static let commandFailed = Self(rawValue: "commandFailed")
   /// The ID belongs to another feature command. Send this one with a new ID.

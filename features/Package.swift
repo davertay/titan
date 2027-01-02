@@ -10,9 +10,9 @@ let package = Package(
   ],
   dependencies: [
     .package(path: "../core"),
-    .package(url: "https://github.com/pointfreeco/sqlite-data.git", exact: "1.13.0"),
-    .package(url: "https://github.com/pointfreeco/swift-dependencies.git", exact: "1.12.0"),
-    .package(url: "https://github.com/pointfreeco/swift-custom-dump.git", exact: "1.5.0"),
+    .package(url: "https://github.com/pointfreeco/sqlite-data.git", from: "1.13.0"),
+    .package(url: "https://github.com/pointfreeco/swift-dependencies.git", from: "1.12.0"),
+    .package(url: "https://github.com/pointfreeco/swift-custom-dump.git", from: "1.5.0"),
   ],
   targets: [
 

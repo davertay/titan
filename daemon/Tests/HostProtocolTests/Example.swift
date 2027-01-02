@@ -67,6 +67,7 @@ extension DaemonMessage {
   var hasUnknown: Bool {
     switch self {
     case .command(let message): message.command.hasUnknown
+    case .resume, .acknowledgement, .heartbeat: false
     case .unknown: true
     }
   }
@@ -75,7 +76,7 @@ extension DaemonMessage {
 extension HostMessage {
   var hasUnknown: Bool {
     switch self {
-    case .register: false
+    case .register, .heartbeat: false
     case .event(let message): message.event.hasUnknown
     case .diagnostic(let message): message.severity.hasUnknown
     case .unknown: true

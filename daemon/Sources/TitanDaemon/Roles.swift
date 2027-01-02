@@ -1,4 +1,6 @@
 import ClientProtocol
+import DaemonStore
+import HostProtocol
 
 enum Peer: Hashable, Sendable {
   case client
@@ -9,13 +11,23 @@ protocol ClientAuthorizing: Sendable {
   func isAuthorized(_ token: String) -> Bool
 }
 
-/// Tokens can be added and revoked while the daemon runs.
+/// Tokens can be added and revoked while the daemon runs. Only their hashes are kept, because a restarted daemon has nothing else.
 protocol HostTokenStoring: Sendable {
-  func add(_ token: HostToken, for session: HostSession)
-  func revoke(_ token: HostToken)
+  func add(_ hash: HostTokenHash, for session: HostSession)
+  func revoke(_ hash: HostTokenHash)
   /// Returns `nil` if the token is unknown or revoked.
   func session(for token: HostToken) -> HostSession?
 }
+
+/// `HostMessageStore` documents what each method must do.
+protocol HostMessageSaving: Sendable {
+  func saveSession(id: String, tokenHash: HostTokenHash) async throws
+  func removeSession(id: String) async throws
+  func save(_ command: DaemonMessage.Command, sessionID: String) async throws
+  func save(_ events: [HostMessage.Event], sessionID: String) async throws
+}
+
+extension HostMessageStore: HostMessageSaving {}
 
 /// Each `opened` must be followed by one `closed`.
 protocol ConnectionCounting: Sendable {

@@ -15,9 +15,9 @@ let package = Package(
     .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.1"),
     .package(url: "https://github.com/hummingbird-project/hummingbird.git", exact: "2.30.0"),
     .package(url: "https://github.com/hummingbird-project/hummingbird-websocket.git", exact: "2.8.2"),
-    .package(url: "https://github.com/pointfreeco/sqlite-data.git", exact: "1.13.0"),
-    .package(url: "https://github.com/pointfreeco/swift-custom-dump.git", exact: "1.5.0"),
-    .package(url: "https://github.com/pointfreeco/swift-dependencies.git", exact: "1.12.0"),
+    .package(url: "https://github.com/pointfreeco/sqlite-data.git", from: "1.13.0"),
+    .package(url: "https://github.com/pointfreeco/swift-custom-dump.git", from: "1.5.0"),
+    .package(url: "https://github.com/pointfreeco/swift-dependencies.git", from: "1.12.0"),
     .package(url: "https://github.com/pointfreeco/xctest-dynamic-overlay", exact: "1.13.1"),
     .package(url: "https://github.com/swift-server/swift-service-lifecycle.git", exact: "2.13.0"),
   ],
@@ -40,6 +40,7 @@ let package = Package(
     .target(
       name: "DaemonStore",
       dependencies: [
+        "HostProtocol",
         .product(name: "ClientProtocol", package: "core"),
         .product(name: "DaemonEvents", package: "core"),
         .product(name: "Dependencies", package: "swift-dependencies"),
@@ -53,6 +54,7 @@ let package = Package(
       name: "DaemonStoreTests",
       dependencies: [
         "DaemonStore",
+        "HostProtocol",
         .product(name: "ClientProtocol", package: "core"),
         .product(name: "CustomDump", package: "swift-custom-dump"),
         .product(name: "DaemonEvents", package: "core"),
@@ -92,6 +94,7 @@ let package = Package(
         .product(name: "ClientProtocol", package: "core"),
         .product(name: "Logging", package: "swift-log"),
         .product(name: "ServiceLifecycle", package: "swift-service-lifecycle"),
+        .product(name: "UnixSignals", package: "swift-service-lifecycle"),
       ]
     ),
     .executableTarget(
