@@ -6,7 +6,7 @@ import type { Diagnostic } from "./report-issue.ts";
 const firstDelayMilliseconds = 100;
 const maxDelayMilliseconds = 10_000;
 
-export type LinkOutcome = "closed" | "failed";
+export type LinkOutcome = Exclude<ConnectionOutcome, "lost">;
 
 export interface Connection {
   readonly ended: Promise<ConnectionOutcome>;

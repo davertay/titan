@@ -37,6 +37,8 @@ export type ConnectionListener = {
   onResume(): void;
 };
 
+type EndOptions = { socketCode?: number; closeCleanly?: boolean };
+
 /** Connects to the daemon, registers, and is attached to a session until either side ends the connection. */
 export class DaemonConnection {
   readonly #ended = Promise.withResolvers<ConnectionOutcome>();
@@ -117,8 +119,9 @@ export class DaemonConnection {
   #restartSilenceLimit(): void {
     this.#cancelSilenceLimit();
     this.#cancelSilenceLimit = afterAwake(silenceLimitMilliseconds, () => {
-      this.#listener.report(`heard nothing from the daemon for ${silenceLimitMilliseconds / 1000} seconds`);
-      this.#end("lost", { closeCleanly: false });
+      this.#lose(`heard nothing from the daemon for ${silenceLimitMilliseconds / 1000} seconds`, {
+        closeCleanly: false,
+      });
     });
   }
 
@@ -129,7 +132,9 @@ export class DaemonConnection {
     try {
       message = decode(data, isBinary);
     } catch (error) {
-      this.#fail(`the daemon sent a malformed message: ${describeError(error)}`, closeCode.invalidData);
+      this.#fail(`the daemon sent a malformed message: ${describeError(error)}`, {
+        socketCode: closeCode.invalidData,
+      });
       return;
     }
     switch (message.type) {
@@ -168,23 +173,24 @@ export class DaemonConnection {
     else this.#lose(explain(`the connection to the daemon closed with code ${code}`));
   }
 
-  #fail(problem: string, socketCode?: number): void {
-    if (!this.#ending) this.#listener.report(problem);
-    this.#end("failed", { socketCode });
+  #fail(problem: string, options?: EndOptions): void {
+    this.#endWithProblem("failed", problem, options);
   }
 
-  #lose(problem: string): void {
-    if (!this.#ending) this.#listener.report(problem);
-    this.#end("lost");
+  #lose(problem: string, options?: EndOptions): void {
+    this.#endWithProblem("lost", problem, options);
+  }
+
+  #endWithProblem(outcome: "failed" | "lost", problem: string, options?: EndOptions): void {
+    if (this.#ending) return;
+    this.#listener.report(problem);
+    this.#end(outcome, options);
   }
 
   /** Gives an open connection a moment to close cleanly, which a daemon that has gone silent would never do. */
   #end(
     outcome: ConnectionOutcome,
-    {
-      socketCode = closeCode.goingAway,
-      closeCleanly = true,
-    }: { socketCode?: number; closeCleanly?: boolean } = {},
+    { socketCode = closeCode.goingAway, closeCleanly = true }: EndOptions = {},
   ): void {
     if (this.#ending) return;
     this.#ending = true;
