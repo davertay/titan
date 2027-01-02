@@ -2,12 +2,48 @@ import Foundation
 import HostProtocol
 import SQLiteData
 
-/// Saves the events that hosts send, text deltas included, and the commands that they haven't finished.
+/// Saves live sessions, the events that their hosts send, text deltas included, and the commands that the hosts haven't finished.
 public struct HostMessageStore: Sendable {
   private let writer: any DatabaseWriter
 
   public init(database: DaemonDatabase) {
     writer = database.writer
+  }
+
+  /// Saves the session until it is removed. Cancelling the calling task doesn't stop it.
+  public func saveSession(id: String, tokenHash: HostTokenHash) async throws {
+    try await write { db in
+      try HostSessionRecord.insert { HostSessionRecord(sessionID: id, tokenHash: tokenHash.rawValue) }.execute(db)
+    }
+  }
+
+  /// Removes an ended session and its unfinished commands, but keeps its events. Cancelling the calling task doesn't stop it.
+  public func removeSession(id: String) async throws {
+    try await write { db in
+      try HostSessionRecord.find(id).delete().execute(db)
+      try HostCommandRecord.where { $0.sessionID.eq(id) }.delete().execute(db)
+    }
+  }
+
+  /// The sessions that the last daemon left running. Call this only before starting any, because it also removes the commands
+  /// of sessions that were never saved.
+  public func loadSessions() throws -> [SavedHostSession] {
+    try writer.write { db in
+      try HostCommandRecord.where { !$0.sessionID.in(HostSessionRecord.select(\.sessionID)) }.delete().execute(db)
+      return try HostSessionRecord.order(by: \.sessionID).fetchAll(db)
+        .map { session in
+          let commands = try HostCommandRecord.where { $0.sessionID.eq(session.sessionID) }.order(by: \.position).fetchAll(db)
+          let lastEvent = try HostEventRecord.where { $0.sessionID.eq(session.sessionID) }.order { $0.seq.desc() }.fetchOne(db)
+          return SavedHostSession(
+            id: session.sessionID,
+            tokenHash: HostTokenHash(saved: session.tokenHash),
+            unfinishedCommands: try commands.map {
+              .init(id: $0.commandID, command: try JSONDecoder().decode(HostCommand.self, from: Data($0.content.utf8)))
+            },
+            lastSeq: lastEvent?.seq ?? 0
+          )
+        }
+    }
   }
 
   /// Saves the command until its final event is saved. Cancelling the calling task doesn't stop it.

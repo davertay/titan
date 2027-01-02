@@ -59,6 +59,7 @@ A session outlives its connections, and a turn carries on while the host is disc
 - A new connection with the same token replaces the old one. The daemon ignores anything that still arrives on the old one.
 - After 5 minutes without a reconnect, the host exits and the daemon ends the session. Time asleep doesn't count, and a reconnect resets the limit. A connection counts once the host has its `resume`.
 - After `resume`, the daemon resends every unfinished command, oldest first.
+- A daemon that restarts on the same port and database recognises its hosts by their tokens. Each has 5 minutes from startup to return. It refuses the token of a session that was still starting, so that host exits.
 
 | What happened | Host does |
 | --- | --- |

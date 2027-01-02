@@ -18,7 +18,7 @@ struct CommandRecord: Hashable, Sendable {
   static func hash(of content: JSONValue) throws -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
-    return SHA256.hash(data: try encoder.encode(content)).map { String(format: "%02x", $0) }.joined()
+    return SHA256.hexDigest(of: try encoder.encode(content))
   }
 }
 

@@ -1,3 +1,4 @@
+import DaemonStore
 import Dependencies
 import HostProtocol
 import Logging
@@ -6,7 +7,7 @@ import Logging
 /// exits or stays away for too long.
 actor HostSession: AgentSession {
   static let startLimit = Duration.seconds(15)
-  /// How long a host can stay away after losing its connection.
+  /// How long a host can stay away after losing its connection, or after the daemon restarts.
   static let reconnectLimit = Duration.seconds(300)
   /// How long events collect before they are saved together. Each commit can wait for a disk flush.
   static let saveInterval = Duration.milliseconds(100)
@@ -15,7 +16,8 @@ actor HostSession: AgentSession {
     case waitingForHost
     case starting(commandID: String)
     case idle
-    case runningTurn(commandID: String, AsyncThrowingStream<AgentEvent, any Error>.Continuation)
+    /// A restored turn has no stream, because its client is gone.
+    case runningTurn(commandID: String, AsyncThrowingStream<AgentEvent, any Error>.Continuation?)
     case ended(reason: String)
   }
 
@@ -29,6 +31,7 @@ actor HostSession: AgentSession {
   }
 
   nonisolated let id: String
+  private let tokenHash: HostTokenHash
   private let store: any HostMessageSaving
   nonisolated let clock: any Clock<Duration>
   /// Makes command IDs. A counter would repeat IDs after the daemon restarts, and the host would ignore those commands.
@@ -51,14 +54,18 @@ actor HostSession: AgentSession {
   private var endWaiters: [CheckedContinuation<Void, Never>] = []
   private var startLimit: Task<Void, any Error>?
   private var launching: Task<Void, any Error>?
+  private var recording: Task<Void, any Error>?
+  private var removing: Task<Void, Never>?
   private var host: (any RunningHost)?
   private var stopping: Task<Void, Never>?
 
-  /// - Parameters:
-  ///   - clock: Must not count time asleep, or a host that was away when the Mac went to sleep has no time to return.
-  ///   - onEnd: Called once, before anyone waiting on the session learns that it ended.
+  /// Given a `saved` session, carries on with it. Then call `waitForReturn` instead of `start`. The clock must not count time
+  /// asleep, or a host that was away when the Mac went to sleep has no time to return. `onEnd` is called once, before anyone
+  /// waiting on the session learns that it ended.
   init(
     id: String,
+    tokenHash: HostTokenHash,
+    restoring saved: SavedHostSession? = nil,
     store: any HostMessageSaving,
     clock: any Clock<Duration>,
     uuid: UUIDGenerator,
@@ -66,6 +73,7 @@ actor HostSession: AgentSession {
     onEnd: @escaping @Sendable () -> Void
   ) {
     self.id = id
+    self.tokenHash = tokenHash
     self.store = store
     self.clock = clock
     self.uuid = uuid
@@ -73,6 +81,14 @@ actor HostSession: AgentSession {
     logger[metadataKey: "session"] = "\(id)"
     self.logger = logger
     self.onEnd = onEnd
+    if let saved {
+      lastSeq = saved.lastSeq
+      lastSavedSeq = saved.lastSeq
+      unfinishedCommands = saved.unfinishedCommands
+      // An earlier turn can be unfinished too, if it ended just before the daemon could save that.
+      let turn = saved.unfinishedCommands.last { if case .sendPrompt = $0.command { true } else { false } }
+      state = turn.map { .runningTurn(commandID: $0.id, nil) } ?? .idle
+    }
   }
 
   /// Launches the host and waits until the session is ready for prompts. Throws if it ends before that. Call this only once.
@@ -86,6 +102,14 @@ actor HostSession: AgentSession {
     }
     for try await _ in starting.stream {}
     try Task.checkCancellation()
+    try await saveSession()
+  }
+
+  /// Gives the host of a restored session its time to return, from now. Does nothing if it already has.
+  func waitForReturn() {
+    guard case .awaited = connection else { return }
+    logger.info("Waiting for the host of a restored session")
+    loseConnection(connectionCount, endReason: "The host didn't return within \(Self.reconnectMinutes) minutes of the daemon's restart.")
   }
 
   /// If the host is away, the prompt goes out when it returns.
@@ -108,6 +132,33 @@ actor HostSession: AgentSession {
     _ = await launching?.result
     await stopping?.value
     await saving?.value
+    await removing?.value
+  }
+
+  /// A client must not get the ID of a session that a restarted daemon wouldn't know.
+  private func saveSession() async throws {
+    if !hasEnded {
+      let recording = Task { [store, id, tokenHash] in try await store.saveSession(id: id, tokenHash: tokenHash) }
+      self.recording = recording
+      do {
+        try await recording.value
+      } catch {
+        logger.error("Can't save a session", metadata: ["reason": "\(error.localizedDescription)"])
+        end(reason: "The daemon couldn't save the session.")
+      }
+    }
+    if case .ended(let reason) = state { throw AgentSessionError.startFailed(reason: reason) }
+  }
+
+  private func removeSession() {
+    removing = Task { [recording, store, id, logger] in
+      _ = await recording?.result
+      do {
+        try await store.removeSession(id: id)
+      } catch {
+        logger.error("Can't remove an ended session", metadata: ["reason": "\(error.localizedDescription)"])
+      }
+    }
   }
 
   // MARK: - Host side
@@ -168,13 +219,13 @@ actor HostSession: AgentSession {
     case (.starting(event.commandId), .error(let error)):
       end(reason: error.message)
     case (.runningTurn(event.commandId, let turn), .textDelta(let delta)):
-      turn.yield(.text(delta.text))
+      turn?.yield(.text(delta.text))
     case (.runningTurn(event.commandId, let turn), .turnEnd):
       state = .idle
-      turn.finish()
+      turn?.finish()
     case (.runningTurn(event.commandId, let turn), .error(let error)):
       state = .idle
-      turn.finish(throwing: AgentSessionError.turnFailed(reason: error.message))
+      turn?.finish(throwing: AgentSessionError.turnFailed(reason: error.message))
     default:
       logIgnoredMessage()
     }
@@ -184,15 +235,21 @@ actor HostSession: AgentSession {
   func connectionLost(_ connectionID: Int, reason: String) {
     guard isCurrent(connectionID) else { return }
     logger.warning("Lost a host's connection", metadata: ["reason": "\(reason)"])
+    loseConnection(connectionID, endReason: "The host lost its connection and didn't reconnect within \(Self.reconnectMinutes) minutes.")
+  }
+
+  private static var reconnectMinutes: Int64 { reconnectLimit.components.seconds / 60 }
+
+  private func loseConnection(_ connectionID: Int, endReason: String) {
     connection = .lost(
       id: connectionID,
-      limit: clock.after(Self.reconnectLimit) { await self.failReconnect(after: connectionID) }
+      limit: clock.after(Self.reconnectLimit) { await self.failReconnect(after: connectionID, reason: endReason) }
     )
   }
 
-  private func failReconnect(after connectionID: Int) {
+  private func failReconnect(after connectionID: Int, reason: String) {
     guard case .lost(connectionID, _) = connection else { return }
-    end(reason: "The host lost its connection and didn't reconnect within \(Self.reconnectLimit.components.seconds / 60) minutes.")
+    end(reason: reason)
   }
 
   /// Ends the session over what its host sent. Does nothing if the connection was replaced.
@@ -208,12 +265,13 @@ actor HostSession: AgentSession {
     stopHost()
     saving?.cancel()
     onEnd()
+    removeSession()
     logger.info("Session ended", metadata: ["reason": "\(reason)"])
     closeConnection()
     connection = .closed
     starting.continuation.finish(throwing: AgentSessionError.startFailed(reason: reason))
     if case .runningTurn(_, let turn) = previous {
-      turn.finish(throwing: AgentSessionError.ended(reason: reason))
+      turn?.finish(throwing: AgentSessionError.ended(reason: reason))
     }
     endWaiters.forEach { $0.resume() }
     endWaiters = []

@@ -1,3 +1,4 @@
+import DaemonStore
 import Dependencies
 import DependenciesTestSupport
 import Foundation
@@ -226,7 +227,7 @@ struct HostMessageSavingTests {
   func restartedSessionDoesNotReuseCommandIDs() async throws {
     let store = TestHostMessageStore()
     for _ in 1...2 {
-      let session = HostSession(id: "s1", store: store, clock: clock, uuid: .init { UUID() }, logger: noOpLogger) {}
+      let session = HostSession(id: "s1", tokenHash: testHostToken.hash, store: store, clock: clock, uuid: .init { UUID() }, logger: noOpLogger) {}
       _ = try await reconnect(session)
       await session.end(reason: "Out of ink")
     }
@@ -245,6 +246,85 @@ struct HostMessageSavingTests {
     await #expect(throws: ended) { try await turn.next() }
     #expect(await messages.next() == nil)
     await session.waitUntilEnded()
+  }
+
+  @Test
+  func startWaitsUntilSessionIsSaved() async throws {
+    let (commits, commit) = AsyncStream<Void>.makeStream()
+    let (started, start) = AsyncStream<Void>.makeStream()
+    let store = TestHostMessageStore(commitSession: {
+      start.yield()
+      _ = await commits.first { _ in true }
+    })
+    let (session, starting) = try await startingSession(store)
+    _ = await started.first { _ in true }
+    #expect(store.sessions == [:])
+    commit.yield()
+    try await starting.value
+    #expect(store.sessions == ["s1": testHostToken.hash])
+
+    await session.end(reason: "Out of ink")
+    await session.waitUntilEnded()
+    #expect(store.sessions == [:])
+  }
+
+  @Test
+  func sessionThatEndsWhileBeingSavedIsRemoved() async throws {
+    let (commits, commit) = AsyncStream<Void>.makeStream()
+    let (started, start) = AsyncStream<Void>.makeStream()
+    let store = TestHostMessageStore(commitSession: {
+      start.yield()
+      _ = await commits.first { _ in true }
+    })
+    let (session, starting) = try await startingSession(store)
+    _ = await started.first { _ in true }
+    await session.end(reason: "Out of ink")
+    commit.yield()
+    await #expect(throws: AgentSessionError.startFailed(reason: "Out of ink")) { try await starting.value }
+    await session.waitUntilEnded()
+    #expect(store.sessions == [:])
+  }
+
+  @Test
+  func failedSessionSaveFailsStart() async throws {
+    struct DiskFull: Error {}
+    let (session, starting) = try await startingSession(TestHostMessageStore(commitSession: { throw DiskFull() }))
+    let reason = "The daemon couldn't save the session."
+    await #expect(throws: AgentSessionError.startFailed(reason: reason)) { try await starting.value }
+    await session.waitUntilEnded()
+  }
+
+  /// The first turn ended just before the daemon crashed, so its end wasn't saved.
+  @Test
+  func restoredSessionIsBusyWithItsNewestPrompt() async throws {
+    let store = TestHostMessageStore()
+    let first = DaemonMessage.Command(id: "c1", command: .sendPrompt(.init(text: "first")))
+    let second = DaemonMessage.Command(id: "c2", command: .sendPrompt(.init(text: "second")))
+    let saved = SavedHostSession(id: "s1", tokenHash: testHostToken.hash, unfinishedCommands: [first, second], lastSeq: 4)
+    let session = HostSession(
+      id: saved.id,
+      tokenHash: saved.tokenHash,
+      restoring: saved,
+      store: store,
+      clock: clock,
+      uuid: .incrementing,
+      logger: noOpLogger,
+      onEnd: {}
+    )
+    await session.waitForReturn()
+    var messages = try await reconnect(session)
+    #expect(await messages.next() == .resume(.init(seq: 4)))
+    #expect(await messages.next() == .command(first))
+    #expect(await messages.next() == .command(second))
+
+    await session.receive(event(5, "c1", .turnEnd(.init(reason: .completed))), from: 1)
+    await #expect(throws: AgentSessionError.busy) { try await session.send("third") }
+    await session.receive(event(6, "c2", .textDelta(.init(text: "second"))), from: 1)
+    await session.receive(event(7, "c2", .turnEnd(.init(reason: .completed))), from: 1)
+    _ = try await session.send("third")
+    await clock.advance(by: HostSession.saveInterval)
+    #expect(await messages.nextAcknowledgement() == 7)
+    #expect(store.batches == [[5, 6, 7]])
   }
 
   @Test
@@ -268,7 +348,7 @@ struct HostMessageSavingTests {
 
   /// A session that has received event 1, and the messages it sends after `startSession`.
   private func startedSession(_ store: TestHostMessageStore) async throws -> (HostSession, AsyncStream<DaemonMessage>.Iterator) {
-    let session = HostSession(id: "s1", store: store, clock: clock, uuid: .incrementing, logger: noOpLogger) {}
+    let session = HostSession(id: "s1", tokenHash: testHostToken.hash, store: store, clock: clock, uuid: .incrementing, logger: noOpLogger) {}
     let (messages, continuation) = AsyncStream<DaemonMessage>.makeStream()
     #expect(try await session.register(registration, messages: continuation) == 1)
     var iterator = messages.makeAsyncIterator()
@@ -276,6 +356,12 @@ struct HostMessageSavingTests {
     _ = await iterator.next()
     await session.receive(event(1, startID, .sessionStarted), from: 1)
     return (session, iterator)
+  }
+
+  /// A session whose host has just started it, and the task that waits for the start to finish.
+  private func startingSession(_ store: TestHostMessageStore) async throws -> (HostSession, Task<Void, any Error>) {
+    let (session, _) = try await startedSession(store)
+    return (session, Task { try await session.start { TestHostProcess() } })
   }
 
   /// Registers a new connection and returns the messages it gets.

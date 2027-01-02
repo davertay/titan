@@ -11,6 +11,10 @@ let testToken = ClientToken(rawValue: "correct-token")!
 let testHostToken = HostToken(rawValue: "host-token")!
 let noOpLogger = Logger(label: "test") { _ in SwiftLogNoOpLogHandler() }
 
+extension HostToken {
+  var hash: HostTokenHash { HostTokenHash(of: self) }
+}
+
 /// Runs a daemon on a free port for the length of `body`, then shuts it down and waits for it to stop.
 /// Without a database file, uses a throwaway one.
 func withDaemon<Result: Sendable>(

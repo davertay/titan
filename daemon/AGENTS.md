@@ -15,9 +15,13 @@ swift run titanctl prompt "hi"     # Add --session <id> to continue a session
 
 `TITAN_DATABASE` is the path of the SQLite database, default `~/Library/Application Support/Titan/daemon.sqlite`. Only one daemon can use a file at a time, so to run a development daemon beside the real one, set both `TITAN_DATABASE` and `TITAN_PORT`.
 
+If `titand` crashes, its hosts keep working and redial. Start it again with the same port and database, and it carries on with their sessions. Each host has 5 minutes from startup to return. They aren't the new daemon's child processes, so it gets neither their stderr nor notice of their exit, and a client can't rejoin a turn that was running.
+
 Tests must never open the real database: pass a `DaemonDatabase` in a temporary folder, or set `TITAN_DATABASE` or `CFFIXED_USER_HOME` for a child process.
 
 `DaemonStore` must not import Hummingbird.
+
+The database holds only a hash of each live session's host token, never the token.
 
 Hosts get the daemon's environment without any `TITAN_` variable, plus their own `TITAN_HOST_TOKEN`.
 

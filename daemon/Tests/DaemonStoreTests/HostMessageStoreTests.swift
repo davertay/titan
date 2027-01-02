@@ -1,3 +1,4 @@
+import ClientProtocol
 import CustomDump
 import Foundation
 import HostProtocol
@@ -72,6 +73,64 @@ struct HostMessageStoreTests {
   }
 
   @Test
+  func loadsProgressOfEachSavedSession() async throws {
+    let database = try notesDatabase.open()
+    let store = HostMessageStore(database: database)
+    expectNoDifference(try store.loadSessions(), [])
+    let prompt = DaemonMessage.Command(id: "c2", command: .sendPrompt(.init(text: "hi")))
+    try await store.saveSession(id: "s1", tokenHash: hash("token-1"))
+    try await store.saveSession(id: "s2", tokenHash: hash("token-2"))
+    for session in ["s1", "s2"] {
+      // An ID that would sort after the prompt's.
+      try await store.save(.init(id: "c3", command: .startSession), sessionID: session)
+      try await store.save(prompt, sessionID: session)
+    }
+    let replies = [HostMessage.Event(seq: 1, commandId: "c3", event: .sessionStarted), delta(2, "one"), delta(3, "two")]
+    try await store.save(replies, sessionID: "s1")
+
+    expectNoDifference(
+      try store.loadSessions(),
+      [
+        SavedHostSession(id: "s1", tokenHash: try hash("token-1"), unfinishedCommands: [prompt], lastSeq: 3),
+        SavedHostSession(
+          id: "s2",
+          tokenHash: try hash("token-2"),
+          unfinishedCommands: [.init(id: "c3", command: .startSession), prompt],
+          lastSeq: 0
+        ),
+      ]
+    )
+  }
+
+  @Test
+  func removedSessionKeepsOnlyItsEvents() async throws {
+    let database = try notesDatabase.open()
+    let store = HostMessageStore(database: database)
+    for session in ["s1", "s2"] {
+      try await store.saveSession(id: session, tokenHash: hash(session))
+      try await store.save([started], sessionID: session)
+      try await store.save(.init(id: "c2", command: .sendPrompt(.init(text: "hi"))), sessionID: session)
+    }
+    try await store.removeSession(id: "s1")
+    try await store.removeSession(id: "unknown")
+    expectNoDifference(try store.loadSessions().map(\.id), ["s2"])
+    expectNoDifference(try savedCommands(in: database).map(\.sessionID), ["s2"])
+    expectNoDifference(try savedEvents(in: database).map(\.sessionID), ["s1", "s2"])
+  }
+
+  @Test
+  func loadingForgetsSessionsThatWereStillStarting() async throws {
+    let database = try notesDatabase.open()
+    let store = HostMessageStore(database: database)
+    try await store.saveSession(id: "s1", tokenHash: hash("token"))
+    for session in ["s1", "starting"] {
+      try await store.save(.init(id: "c1", command: .startSession), sessionID: session)
+    }
+    expectNoDifference(try store.loadSessions().map(\.id), ["s1"])
+    expectNoDifference(try savedCommands(in: database).map(\.sessionID), ["s1"])
+  }
+
+  @Test
   func cancellingCallerDoesNotStopSave() async throws {
     let database = try notesDatabase.open()
     let store = HostMessageStore(database: database)
@@ -83,6 +142,10 @@ struct HostMessageStoreTests {
     try await saving.value
     expectNoDifference(try savedCommands(in: database).map(\.commandID), ["c2"])
     expectNoDifference(try savedEvents(in: database).map(\.seq), [1])
+  }
+
+  private func hash(_ token: String) throws -> HostTokenHash {
+    HostTokenHash(of: try #require(ClientToken(rawValue: token)))
   }
 
   private let started = HostMessage.Event(seq: 1, commandId: "c1", event: .sessionStarted)

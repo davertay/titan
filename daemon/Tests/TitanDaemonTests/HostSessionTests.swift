@@ -656,7 +656,7 @@ struct HostSessionTests {
   @Test
   func sessionEndedDuringLaunchWaitsForItsHostToStop() async throws {
     let log = LogRecorder()
-    let session = HostSession(id: "s1", store: TestHostMessageStore(), clock: ContinuousClock(), uuid: .incrementing, logger: log.logger) {}
+    let session = idleHostSession(logger: log.logger)
     let process = TestHostProcess()
     let (launched, launch) = AsyncStream<Never>.makeStream()
     let (launching, continuation) = AsyncStream<Void>.makeStream()
@@ -681,7 +681,7 @@ struct HostSessionTests {
 
   @Test
   func launchesNothingOnceSessionHasEnded() async throws {
-    let session = HostSession(id: "s1", store: TestHostMessageStore(), clock: ContinuousClock(), uuid: .incrementing, logger: LogRecorder().logger) {}
+    let session = idleHostSession()
     await session.end(reason: "Out of ink")
     await #expect(throws: AgentSessionError.startFailed(reason: "Out of ink")) {
       try await session.start {
