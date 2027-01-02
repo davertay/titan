@@ -2,7 +2,7 @@
 
 The messages between the Swift daemon and the TypeScript Harness Host. Each WebSocket text frame carries one JSON message.
 
-- `host-protocol.schema.json` defines the messages, the protocol version and the close code for an unsupported version.
+- `host-protocol.schema.json` defines the messages. Its `x-constants` hold the numbers both sides must agree on: the protocol version, the close code for an unsupported version, the size limit, the heartbeat interval and the reconnect limit. Change them there, then update the values quoted below.
 - `examples/` holds messages that the tests decode and encode.
 
 Give every new message, command and event type an example in `protocol/examples/known/`. The Swift and TypeScript tests pick up new files automatically.

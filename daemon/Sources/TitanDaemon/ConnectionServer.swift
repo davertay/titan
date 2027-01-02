@@ -1,5 +1,6 @@
 import ClientProtocol
 import Foundation
+import HostProtocol
 import Hummingbird
 import HummingbirdCore
 import HummingbirdWebSocket
@@ -9,7 +10,9 @@ import ServiceLifecycle
 
 struct ConnectionServer: Service {
   static let hostPath = "/host"
-  private static let maxMessageSize = 1 << 16
+  private static let maxClientMessageSize = 1 << 16
+  /// One server takes both peers, so a frame can be as long as the longer limit. Each peer's own limit applies to its messages.
+  private static let maxFrameSize = max(maxClientMessageSize, HostProtocolConstants.maxHostMessageBytes)
   private static let closeTimeoutSeconds: Int64 = 3
 
   let port: Int
@@ -42,7 +45,7 @@ struct ConnectionServer: Service {
       PromptShutdownChannel(
         base: HTTP1WebSocketUpgradeChannel(
           responder: responder,
-          configuration: .init(ws: .init(maxFrameSize: Self.maxMessageSize, closeTimeout: .seconds(Self.closeTimeoutSeconds), validateUTF8: true)),
+          configuration: .init(ws: .init(maxFrameSize: Self.maxFrameSize, closeTimeout: .seconds(Self.closeTimeoutSeconds), validateUTF8: true)),
           shouldUpgrade: { request, channel, _ in try await upgradeDecision(for: request, on: channel) }
         )
       )
@@ -67,7 +70,6 @@ struct ConnectionServer: Service {
       let connection = HostConnection(
         session: session,
         token: token,
-        maxMessageSize: Self.maxMessageSize,
         closeAfterTimeout: { closeAfterTimeout(channel) },
         drop: { channel.close(promise: nil) }
       )
@@ -103,7 +105,7 @@ struct ConnectionServer: Service {
       try await outbound.write(.text(String(decoding: data, as: UTF8.self)))
     }
     try await withThrowingDiscardingTaskGroup { group in
-      for try await message in inbound.messages(maxSize: Self.maxMessageSize) {
+      for try await message in inbound.messages(maxSize: Self.maxClientMessageSize) {
         group.addTask {
           await requests.answer {
             // Sending fails only once the connection is ending, which also ends the loop.

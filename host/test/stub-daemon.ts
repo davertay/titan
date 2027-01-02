@@ -6,6 +6,7 @@ import {
   type HostCommand,
   type HostMessage,
   type HostMessageDiagnostic,
+  maxHostMessageBytes,
 } from "../src/generated/host-protocol.ts";
 
 /**
@@ -47,7 +48,7 @@ export class StubDaemon {
       return new Response("Expected a WebSocket", { status: 400 });
     },
     websocket: {
-      maxPayloadLength: 1 << 16,
+      maxPayloadLength: maxHostMessageBytes,
       open: (socket) => {
         this.#socket = socket;
       },

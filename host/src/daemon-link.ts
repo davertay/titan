@@ -1,10 +1,10 @@
 import { afterAwake } from "./awake-timer.ts";
 import type { ConnectionListener, ConnectionOutcome } from "./daemon-connection.ts";
+import { reconnectLimitMinutes } from "./generated/host-protocol.ts";
 import type { Diagnostic } from "./report-issue.ts";
 
 const firstDelayMilliseconds = 100;
 const maxDelayMilliseconds = 10_000;
-const limitMinutes = 5;
 
 export type LinkOutcome = "closed" | "failed";
 
@@ -84,8 +84,8 @@ export class DaemonLink {
 
   /** Does nothing if the limit is already running. */
   #startLimit(): void {
-    this.#cancelLimit ??= afterAwake(limitMinutes * 60_000, () => {
-      this.#report(`gave up after ${limitMinutes} minutes without a connection to the daemon`);
+    this.#cancelLimit ??= afterAwake(reconnectLimitMinutes * 60_000, () => {
+      this.#report(`gave up after ${reconnectLimitMinutes} minutes without a connection to the daemon`);
       this.abort();
     });
   }

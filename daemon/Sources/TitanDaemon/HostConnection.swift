@@ -7,13 +7,12 @@ import NIOWebSocket
 
 /// Carries messages between one host's WebSocket and the session its token belongs to.
 struct HostConnection: Sendable {
-  static let heartbeatInterval = Duration.seconds(15)
+  static let heartbeatInterval = Duration.seconds(HostProtocolConstants.heartbeatIntervalSeconds)
   /// How long a host can go without sending anything, which is two missed heartbeats.
   static let silenceLimit = heartbeatInterval * 2
 
   let session: HostSession
   let token: HostToken
-  let maxMessageSize: Int
   /// Drops the connection if the host doesn't answer a close in time.
   let closeAfterTimeout: @Sendable () -> Void
   /// Drops the connection at once.
@@ -40,7 +39,7 @@ struct HostConnection: Sendable {
         drop()
       }
 
-      var messages = inbound.messages(maxSize: maxMessageSize).makeAsyncIterator()
+      var messages = inbound.messages(maxSize: HostProtocolConstants.maxHostMessageBytes).makeAsyncIterator()
       guard let first = try await messages.next() else { return }
       silence.restart()
 

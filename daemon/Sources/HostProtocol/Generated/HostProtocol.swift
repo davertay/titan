@@ -9,6 +9,12 @@ public enum HostProtocolConstants {
   public static let protocolVersion = 1
   /// The WebSocket close code the daemon uses to refuse an unsupported protocol version.
   public static let unsupportedVersionCloseCode = 4001
+  /// The longest message the host can send. The daemon drops a connection that sends a longer one.
+  public static let maxHostMessageBytes = 65536
+  /// How often each side sends a `heartbeat`.
+  public static let heartbeatIntervalSeconds = 15
+  /// How long a session outlives its connection. After this, the host exits and the daemon ends the session.
+  public static let reconnectLimitMinutes = 5
 }
 
 /// A message from the daemon to the host.

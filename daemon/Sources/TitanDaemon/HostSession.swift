@@ -8,7 +8,7 @@ import Logging
 actor HostSession: AgentSession {
   static let startLimit = Duration.seconds(15)
   /// How long a host can stay away after losing its connection, or after the daemon restarts.
-  static let reconnectLimit = Duration.seconds(300)
+  static let reconnectLimit = Duration.seconds(HostProtocolConstants.reconnectLimitMinutes * 60)
   /// How long events collect before they are saved together. Each commit can wait for a disk flush.
   static let saveInterval = Duration.milliseconds(100)
 
@@ -112,7 +112,7 @@ actor HostSession: AgentSession {
   func waitForReturn() {
     guard case .awaited = connection else { return }
     logger.info("Waiting for the host of a restored session")
-    loseConnection(connectionCount, endReason: "The host didn't return within \(Self.reconnectMinutes) minutes of the daemon's restart.")
+    loseConnection(connectionCount, endReason: "The host didn't return within \(HostProtocolConstants.reconnectLimitMinutes) minutes of the daemon's restart.")
   }
 
   /// If the host is away, the prompt goes out when it returns.
@@ -258,10 +258,8 @@ actor HostSession: AgentSession {
   func connectionLost(_ connectionID: Int, reason: String) {
     guard isCurrent(connectionID) else { return }
     logger.warning("Lost a host's connection", metadata: ["reason": "\(reason)"])
-    loseConnection(connectionID, endReason: "The host lost its connection and didn't reconnect within \(Self.reconnectMinutes) minutes.")
+    loseConnection(connectionID, endReason: "The host lost its connection and didn't reconnect within \(HostProtocolConstants.reconnectLimitMinutes) minutes.")
   }
-
-  private static var reconnectMinutes: Int64 { reconnectLimit.components.seconds / 60 }
 
   private func loseConnection(_ connectionID: Int, endReason: String) {
     connection = .lost(

@@ -10,6 +10,18 @@
     "unsupportedVersionCloseCode": {
       "description": "The WebSocket close code the daemon uses to refuse an unsupported protocol version.",
       "const": 4001
+    },
+    "maxHostMessageBytes": {
+      "description": "The longest message the host can send. The daemon drops a connection that sends a longer one.",
+      "const": 65536
+    },
+    "heartbeatIntervalSeconds": {
+      "description": "How often each side sends a `heartbeat`.",
+      "const": 15
+    },
+    "reconnectLimitMinutes": {
+      "description": "How long a session outlives its connection. After this, the host exits and the daemon ends the session.",
+      "const": 5
     }
   },
   "$defs": {

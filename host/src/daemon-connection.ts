@@ -6,6 +6,8 @@ import {
   type DaemonMessage,
   decodeDaemonMessage,
   encodeHostMessage,
+  heartbeatIntervalSeconds,
+  maxHostMessageBytes,
   protocolVersion,
   unsupportedVersionCloseCode,
 } from "./generated/host-protocol.ts";
@@ -17,13 +19,10 @@ import type { Send, Session } from "./session.ts";
 
 const connectTimeoutMilliseconds = 10_000;
 const closeTimeoutMilliseconds = 1000;
-const heartbeatMilliseconds = 15_000;
+const heartbeatMilliseconds = heartbeatIntervalSeconds * 1000;
 const silenceLimitMilliseconds = 2 * heartbeatMilliseconds;
 
-/** The daemon drops a connection that sends more than this. */
-const maxMessageBytes = 1 << 16;
-
-/** JSON takes at most 6 bytes for each UTF-16 unit, so this stays within `maxMessageBytes`. */
+/** JSON takes at most 6 bytes for each UTF-16 unit, so this stays within `maxHostMessageBytes`. */
 const maxDiagnosticLength = 8192;
 
 const closeCode = { normal: 1000, goingAway: 1001, invalidData: 1007 };
@@ -157,7 +156,7 @@ export class DaemonConnection {
     if (this.#ending) return;
     const data = JSON.stringify(encodeHostMessage(message));
     // Redialling wouldn't help, because the session would resend the same event.
-    if (Buffer.byteLength(data) > maxMessageBytes) this.#fail("an event is too long for the daemon");
+    if (Buffer.byteLength(data) > maxHostMessageBytes) this.#fail("an event is too long for the daemon");
     else this.#socket.send(data);
   };
 

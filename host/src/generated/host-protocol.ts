@@ -11,6 +11,15 @@ export const protocolVersion = 1;
 /** The WebSocket close code the daemon uses to refuse an unsupported protocol version. */
 export const unsupportedVersionCloseCode = 4001;
 
+/** The longest message the host can send. The daemon drops a connection that sends a longer one. */
+export const maxHostMessageBytes = 65536;
+
+/** How often each side sends a `heartbeat`. */
+export const heartbeatIntervalSeconds = 15;
+
+/** How long a session outlives its connection. After this, the host exits and the daemon ends the session. */
+export const reconnectLimitMinutes = 5;
+
 /** A message from the daemon to the host. */
 export type DaemonMessage =
   | DaemonMessageCommand
