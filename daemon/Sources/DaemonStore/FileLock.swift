@@ -2,7 +2,7 @@ import Foundation
 
 /// A lock that the system releases when the process ends, however it ends.
 final class FileLock: Sendable {
-  private let descriptor: Int32
+  let descriptor: Int32
 
   /// Returns `nil` if the lock is already held, by this process or another.
   init?(path: String) throws {
@@ -18,7 +18,10 @@ final class FileLock: Sendable {
   }
 
   deinit {
-    if descriptor >= 0 { close(descriptor) }
+    guard descriptor >= 0 else { return }
+    // A child process shares the lock until it execs, so closing the file doesn't always release it.
+    release()
+    close(descriptor)
   }
 
   func release() {
